@@ -109,10 +109,6 @@ hace, o lo que solo tú puedes decidir.
 - **Lo que no caduca nunca**: `otp_codes`, `org_notifications` y las
   invitaciones y solicitudes ya respondidas. (Las sesiones sí se borran, un mes
   después de caducar; en `audit_auth` no escribe nadie.) Fijar un plazo y purgar.
-- **Las copias que no rotan**: los volcados manuales de `/var/backups/` y los
-  de Supabase del 19 ago que siguen en `D:\dinamyt-migracion\respaldos\`.
-  La copia semanal del PC sí rota (guarda 8) y el Auto Backup de Contabo
-  también (10 días): las dos ya son verdad en la política.
 - **«Los menores se registran con autorización de su acudiente»** es una
   costumbre (§1.5), no una regla: el registro valida la fecha (entre 3 y 100
   años) pero no distingue a quien tiene menos de 18.

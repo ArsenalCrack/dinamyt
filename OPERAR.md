@@ -286,9 +286,14 @@ cd /srv/campeonatos && git pull && backend/venv/bin/pip install -r backend/requi
 ## 2.5 Respaldar antes de tocar
 
 ```bash
-sudo -v && sudo -u postgres pg_dump -Fc dinamyt > ~/respaldo-$(date +%F).dump && sudo mv ~/respaldo-$(date +%F).dump /var/backups/ && sudo ls -lh /var/backups/
+sudo -v && sudo -u postgres pg_dump -Fc dinamyt > /var/backups/dinamyt/dinamyt-$(date +%F)-antes.dump && ls -lh /var/backups/dinamyt/ | tail -4
 ```
 
+> Va a la carpeta del diario y con ese nombre **para que se borre solo a los 14
+> días**, que es lo que promete la política. En `/var/backups/` a secas no
+> caduca nunca: allí se quedaron doce copias enteras de agosto y septiembre
+> hasta el 26 dic 2026.
+>
 > El `>` lo ejecuta **tu** shell, no `sudo`: escribir directo en `/var/backups`
 > da `Permission denied`. Y **nunca** `sudo … | sudo tee …`: los dos `sudo`
 > piden contraseña al mismo teclado y se cuelga sin decir por qué.
