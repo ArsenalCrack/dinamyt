@@ -14,13 +14,10 @@
 
 ## Siguiente paso
 
-**Cerrar la fase 1.** Está entera en la rama `codex/catalogo-multiarte`,
-revisada con `/thermos` y corregida (26 dic 2026); falta fusionarla y
-desplegarla. Lleva migración: respaldo y `db:migrar` **antes** de reiniciar
-(`OPERAR.md` §1.2, §2.3 y §2.5). Cómo funciona, en `OPERAR.md` §4.26; lo que la
-revisión dejó para después, en la hoja de ruta (0.7).
-
-Después, la fase 2: que el club elija sus artes y sus cinturones.
+**La fase 2:** que el club elija sus artes y sus cinturones, casi toda en
+`dinamyt-membresias`. El catálogo (fase 1) está en producción desde el 26 dic
+2026: cómo funciona, en `OPERAR.md` §4.26; lo que su revisión dejó para después,
+en la hoja de ruta (0.7).
 
 Las referencias de competición y las plantillas de grados están en
 [docs/multiarte/referencias.md](docs/multiarte/referencias.md), con autor,
@@ -72,8 +69,8 @@ se han incorporado sus plantillas ni reglamentos a la aplicación.
 
 | Fase | Qué | Estado |
 |---|---|---|
-| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | Escrita, revisada y probada en local; falta fusionar y desplegar |
-| 2 | Membresías: el club elige sus artes y sus cinturones | Después de la 1 |
+| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | En producción desde el 26 dic 2026 |
+| 2 | Membresías: el club elige sus artes y sus cinturones | La siguiente |
 | 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | Después de la 2; es la más grande |
 | 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
 
@@ -88,16 +85,6 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 | Campeonatos | El reglamento de hapkido, mitad en datos (`seed_categorias.py`: puntos, faltas, rondas, jueces) y mitad en código (`combate_engine.py` repite los topes de faltas; `sockets/combate_ns.py`). Los cinturones de hapkido se convierten en 5 grupos de competencia (BLANCO, PRINCIPIANTE, INTERMEDIO, AVANZADO, NEGRO) | `dinamyt-combat`: `backend/app/models/competidor.py:20-43`, `backend/app/engine/`, `frontend/src/lib/api.ts:1030` |
 | Textos de Campeonatos que dicen hapkido | Descripción, manifiesto, pie, pantalla del juez y encabezado de reportes («Global Hapkido Association»). Hoy son verdad: cambian en la fase 3 | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166`, `backend/app/api/reportes.py:906` |
 | Academy | **Ya es multiarte en su base**: `martial_arts` (con federación), `grades` (orden y `group_name`, el mismo grupo de Campeonatos) y `teacher_martial_arts` | `packages/academy-db/src/schema/artes.ts` |
-
-## Fase 1 · El catálogo de artes y cinturones
-
-Escrita. Las tablas, los permisos, lo que hace la migración y las rutas están
-en `OPERAR.md` §4.26; esta parte se borra al desplegarla.
-
-**Hecho cuando:** en producción existen las tablas y las plantillas
-verificadas, el super admin las edita desde `/admin`, una federación publica
-la suya, y los clubes de hoy no notan ninguna diferencia. La ficha del alumno
-no se toca: es la fase 2.
 
 ## Fase 2 · Membresías
 
@@ -130,14 +117,10 @@ no se toca: es la fase 2.
 - **El cinturón del alumno apunta al grado del catálogo**, y guarda además el
   nombre y el puesto que tenía al otorgarlo: editar una lista nunca reescribe
   la historia. Al migrar se enlazan solo las coincidencias exactas; lo demás
-  conserva su texto para revisarlo. Hasta entonces **no se renombran los once
-  grados de hapkido**, que son lo que empareja. Antes de escribirla, ver
-  cuántas personas tienen más de una fila:
-
-  ```sql
-  SELECT user_id, count(*), array_agg(discipline || ':' || coalesce(current_grade, '-'))
-  FROM ecosystem.user_disciplines GROUP BY user_id HAVING count(*) > 1;
-  ```
+  conserva su texto para revisarlo. El 26 dic 2026 coincidían todos los
+  cinturones de producción: los de `ecosystem.user_disciplines` (todos de
+  hapkido, uno por persona) y los de `users.belt` en Membresías. Hasta entonces
+  **no se renombran los once grados de hapkido**, que son lo que empareja.
 - **Un club puede no usar cinturones** (lo traía la hoja de ruta): sin lista,
   el campo desaparece de la ficha y del carnet.
 - **El carnet, los filtros y las estadísticas** con el cinturón de cada arte.

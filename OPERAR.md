@@ -3023,13 +3023,6 @@ plantilla no activa un reglamento: solo hapkido tiene
 `competition_enabled = true`, y al estrenar otro motor se cambia ese dato, no
 la portada.
 
-Antes de desplegar: respaldo (§2.5), compilación y migración **antes** de
-reiniciar (§1.2). El ensayo aislado de la migración, con datos sintéticos, es:
-
-```bash
-pnpm --filter @dinamyt/ecosystem-api catalogo:migracion:ensayo
-```
-
 ---
 
 # PARTE 5 · Las trampas que ya costaron una tarde

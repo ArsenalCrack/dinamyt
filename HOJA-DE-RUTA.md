@@ -22,7 +22,7 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 
 | Pieza | Estado |
 |---|---|
-| Portal + identidad | En la VPS con `6efef3f` (31 oct), igual que `main`: el diseño del portal y la portada multiarte, comprobados en la página pública el 15 nov. La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct. **Sin fusionar ni desplegar:** el catálogo de artes y cinturones, en la rama `codex/catalogo-multiarte` (tarea 1), que lleva API y migración |
+| Portal + identidad | En la VPS con `251397f` (26 dic): el catálogo de artes y cinturones, con la migración 0025. Lo que `main` lleva por delante no cambia nada en el servidor. La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
 | Campeonatos | En la VPS con `8af4e64` (15 oct): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y los estilos compartidos al día |
 | Membresías | En la VPS con `23e9bc6` (15 oct): eliminar a alguien del club, la baja de cuentas, la línea de IA en el pie y los estilos compartidos al día |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
@@ -58,12 +58,12 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 **Por qué este orden.** El 0 va delante porque es lo único de la lista que
 puede acabar en un reclamo ante la SIC: lo que la política promete tiene que
 sostenerlo el código, y lo que falta ahí es tuyo (0.1). El 1 es la prioridad
-que pusiste el 31 de octubre: el catálogo ya está escrito, revisado y probado, y
-le falta desplegarse. Del 2 al 4 cuestan minutos y cierran riesgos que ya
-existen hoy. El 5 y el 6 son seguridad de lo que está en producción todos los
-días. La arquitectura del evento ya está entera en código —el candado de sede y
-la publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano
-de la tarea 2. **Si aparece una fecha de campeonato, esa prueba, el ensayo
+que pusiste el 31 de octubre: el catálogo ya está en producción y sigue
+Membresías. Del 2 al 4 cuestan minutos y cierran riesgos que ya existen hoy. El
+5 y el 6 son seguridad de lo que está en producción todos los días. La
+arquitectura del evento ya está entera en código —el candado de sede y la
+publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano de
+la tarea 2. **Si aparece una fecha de campeonato, esa prueba, el ensayo
 (`OPERAR.md` §2.9) y el simulacro (`INICIAR-LOCAL.md` §0) pasan delante de
 todo.**
 
@@ -246,8 +246,6 @@ de antes de fusionar se hizo; esto quedó:
   pero la federación no puede volverla a borrador, y el aviso le nombra un club
   que ya no es suyo. Soltar la elección al cambiar de federación.
 - **Repetir un «crear» o un «copiar» que se cortó deja la lista dos veces.**
-- **Dos personas guardando a la vez solo se probó con PGlite**, que tiene una
-  sola conexión: los bloqueos no se han visto competir en PostgreSQL.
 - **Reglas repetidas que nadie vigila**: `family` y `competition_group` no
   tienen CHECK en la base (`pattern` sí); `slug === 'hapkido'` decide los
   grupos de competencia en la API y en el portal, y debería ser un dato del
@@ -255,8 +253,6 @@ de antes de fusionar se hizo; esto quedó:
   migraciones.
 - **Archivos grandes**: las cuatro tablas, a `schema/catalogo.ts`; los textos
   `catalog.*`, con la partición de `i18n.tsx` de 0.6.
-- **`catalogo-migracion-ensayo.mjs`** ya cumplió cuando la 0025 esté en la VPS:
-  borrarlo, con su comando de `package.json` y de `OPERAR.md` §4.26.
 
 ### 0.8 · Organizaciones y suscripciones del panel
 
@@ -289,6 +285,26 @@ están en `OPERAR.md` §4.5, §4.16, §4.18 y §4.19.
 - **«Activa y sin vencer» está escrita cuatro veces en la API** y otras dos en el
   portal, y las personales repiten casi las mismas rutas.
 
+**Los avisos con el plan vencido o suspendido** (lo pediste el 26 dic): al
+maestro no deben seguirle llegando los de la aplicación, solo los de su plan.
+Hoy pasa lo contrario:
+
+- El reloj diario de Membresías (`POST /notifications/cron`) recorre todos los
+  clubes activos sin mirar `plan_bloqueado_desde`. El maestro recibe su resumen
+  y los alumnos su «tu mensualidad venció», de una aplicación en pausa.
+- De un plan vencido se avisa cada semana, sin final. De uno suspendido, nunca:
+  `vencimientos()` lo salta.
+
+La propuesta:
+
+1. **Antes de vencer**, avisar como hoy.
+2. **Al vencer o al suspenderse**, un solo aviso, que diga cómo renovar.
+3. **Todo lo demás, callado hasta que renueve**, también para alumnos y
+   acudientes. Es una condición en la consulta de ese reloj, y al pagar se
+   reanuda sola: va primero.
+4. **Lo del portal** (alguien pide entrar, una invitación a un campeonato) se
+   queda en la campana y no suena en el celular. Este punto está por confirmar.
+
 **Dónde:** `admin/page.tsx` (2.500 líneas; partirlo ya está en 0.6),
 `FilaSuscripcion.tsx` y `PanelRecaudo.tsx` en el portal; `modules/subscriptions`
 y `modules/organizations` en la API. De las suscripciones solo tienen prueba
@@ -315,11 +331,12 @@ están en [docs/multiarte/referencias.md](docs/multiarte/referencias.md),
 investigadas por encargo del dueño el 15 nov. Se empieza por taekwondo WT;
 un plan de pago cubre todas las artes del club.
 
-1. **El catálogo** de artes y listas de cinturones, en el ecosistema: escrito,
-   revisado y probado en local; falta fusionarlo y desplegarlo.
-2. **Membresías**: el club elige sus artes y sus cinturones.
-3. **Campeonatos**: el campeonato elige arte, reglamento y modalidades.
-4. **Academy** lee el mismo catálogo antes de encenderse (tarea 7).
+El catálogo de artes y listas de cinturones (fase 1) ya está en producción:
+`OPERAR.md` §4.26. Faltan:
+
+- **Fase 2, Membresías**: el club elige sus artes y sus cinturones.
+- **Fase 3, Campeonatos**: el campeonato elige arte, reglamento y modalidades.
+- **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
 
 **Hecho cuando:** un club de taekwondo usa Membresías y Campeonatos con sus
 cinturones y su reglamento, y uno de hapkido no nota la diferencia. Entonces se
@@ -645,7 +662,7 @@ operar un club entero gratis.
 | Qué | Por qué | Dónde |
 |---|---|---|
 | **El PIN deja marcar asistencia a quien tiene el acceso cortado** | `POST /checkin` con PIN busca la membresía y no mira `users.is_active`; el carnet QR sí (`ensureMembership`). Visto el 14 oct | `membresias-api/src/routes/checkin.ts`, la rama `type === 'pin'` |
-| **Ensayar una restauración completa** del respaldo en una base de usar y tirar | MONTAR-VPS fase 5 ya no tiene receta probada: un respaldo que nunca se ha restaurado es una esperanza | MONTAR-VPS §5 y §10.1 |
+| **Ensayar la restauración de los archivos** del respaldo (`archivos-AAAA-MM-DD.tar.gz`: las fotos) | La base se restauró entera el 26 dic (MONTAR-VPS fase 5); de los archivos solo se sabe que el paquete se abre | MONTAR-VPS §5 y §10.1 |
 | Las seis columnas de **día** a tipo `date` | `birth_date` (×2) y los `starts_at`/`ends_at` de las suscripciones siguen como `timestamp` a medianoche. No corre prisa; va con su cambio en `common/ciclo.ts` | `OPERAR.md` §5.1-bis |
 | El **selector de apps** dentro de cada app | Hoy se salta de una app a otra pasando por el portal. Necesita saber qué abre cada quien (§4.2) | Las cuatro webs |
 | Las **cuentas viejas de Campeonatos con contraseña propia** | Siguen entrando por el login local aunque su club deje de pagar (D10). Y los dos extras de entonces: avisar al arrancar cuántas cuentas conservan contraseña usable, y en internet dejar el formulario de contraseña debajo de un enlace discreto («entrar sin DINAMYT») | `dinamyt-combat` |

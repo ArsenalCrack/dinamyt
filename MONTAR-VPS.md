@@ -645,9 +645,17 @@ no se repite y vive en git (`git show 1277b99:MONTAR-VPS.md`, fase 5).
 
 **Si rehaces el servidor, los datos salen del respaldo diario de la VPS**
 (§10.1, `/var/backups/dinamyt/dinamyt-AAAA-MM-DD.dump`, y la copia semanal en tu
-PC). ⚠️ **Esa restauración todavía no se ha ensayado de punta a punta**: está
-apuntada en `HOJA-DE-RUTA.md`. Hasta que se ensaye, un respaldo que nunca se ha
-restaurado es una esperanza, no un respaldo.
+PC). El volcado crea la base con sus permisos, así que solo necesita los cuatro
+usuarios de la fase 4, y que la base `dinamyt` todavía no exista: si la creaste
+vacía allí, bórrala antes con `sudo -u postgres dropdb dinamyt`.
+
+```bash
+sudo -u postgres pg_restore --create --exit-on-error -d postgres /var/backups/dinamyt/dinamyt-AAAA-MM-DD.dump
+```
+
+Ensayado el 26 dic 2026 en un PostgreSQL 17 aparte: las 53 tablas en dos
+segundos, sin un error, y la API arrancó con ellas. Las fotos
+(`archivos-AAAA-MM-DD.tar.gz`) están sin ensayar.
 
 Después de restaurar, la verificación de siempre:
 
