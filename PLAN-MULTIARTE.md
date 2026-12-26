@@ -14,10 +14,11 @@
 
 ## Siguiente paso
 
-**Cerrar la fase 1.** Está entera en la rama `codex/catalogo-multiarte` y
-probada en local (26 dic 2026); falta revisarla con `/thermos`, fusionarla y
+**Cerrar la fase 1.** Está entera en la rama `codex/catalogo-multiarte`,
+revisada con `/thermos` y corregida (26 dic 2026); falta fusionarla y
 desplegarla. Lleva migración: respaldo y `db:migrar` **antes** de reiniciar
-(`OPERAR.md` §1.2, §2.3 y §2.5). Cómo funciona, en `OPERAR.md` §4.26.
+(`OPERAR.md` §1.2, §2.3 y §2.5). Cómo funciona, en `OPERAR.md` §4.26; lo que la
+revisión dejó para después, en la hoja de ruta (0.7).
 
 Después, la fase 2: que el club elija sus artes y sus cinturones.
 
@@ -71,7 +72,7 @@ se han incorporado sus plantillas ni reglamentos a la aplicación.
 
 | Fase | Qué | Estado |
 |---|---|---|
-| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | Escrita y probada en local; falta `/thermos`, fusionar y desplegar |
+| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | Escrita, revisada y probada en local; falta fusionar y desplegar |
 | 2 | Membresías: el club elige sus artes y sus cinturones | Después de la 1 |
 | 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | Después de la 2; es la más grande |
 | 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
@@ -95,14 +96,19 @@ en `OPERAR.md` §4.26; esta parte se borra al desplegarla.
 
 **Hecho cuando:** en producción existen las tablas y las plantillas
 verificadas, el super admin las edita desde `/admin`, una federación publica
-la suya, y los clubes de hoy no notan ninguna diferencia. Los cinturones
-antiguos sin correspondencia se conservan para revisión, sin convertirlos.
+la suya, y los clubes de hoy no notan ninguna diferencia. La ficha del alumno
+no se toca: es la fase 2.
 
 ## Fase 2 · Membresías
 
 - **Cómo le llega el catálogo:** la lista del club por `/sync/club`, el aviso
   que ya lleva sus datos, y el cinturón de la persona por `/sync/persona`.
   **Sola, sin ecosistema**, trae las plantillas dentro y el maestro elige allí.
+  Hoy el catálogo solo lo lee un gestor con sesión: falta una consulta por
+  organización que no pida una persona.
+- **Saber qué artes enseña un club** es mirar si tiene fila en
+  `organization_arts`, no qué lista le toca: sin fila también le toca una, la
+  plantilla en uso.
 - **Un club usa una sola lista por arte.** Copia y ajusta la suya (orden,
   colores, grados de más o de menos) solo cuando es distinta de la de su
   federación. La API ya lo admite; falta la pantalla.
@@ -112,18 +118,33 @@ antiguos sin correspondencia se conservan para revisión, sin convertirlos.
   portal (`/mi-organizacion`), que es donde nace el club cuando hay
   ecosistema. En Membresías sola, el club lo crea el super admin
   (`POST /orgs`) y el paso sale al primer ingreso del maestro.
-- **Los clubes que ya existen** pasan a hapkido con la lista local actual en
-  la migración, para que nadie note nada (P6: todos son de hapkido GHA).
+- **Los clubes que ya existen** (P6: todos de hapkido GHA) quedaron en hapkido
+  heredando, con la migración de la fase 1: siguen con su lista de siempre. Si
+  para entonces su federación ya publicó la suya, sus fichas cambian de
+  cinturones el día que esto se encienda: avisarle antes.
 - **Un plan de pago cubre todas las artes del club** (P5b). Añadir otra arte
   al alumno no exige contratar otro plan por ese motivo.
 - **La ficha del alumno:** en qué arte o artes entrena y su cinturón en cada
   una (P5). `users.belt` pasa a una tabla por arte; `lib/cinturones.ts` (API y
   web) deja de ser una constante y pasa a ser la lista del club.
+- **El cinturón del alumno apunta al grado del catálogo**, y guarda además el
+  nombre y el puesto que tenía al otorgarlo: editar una lista nunca reescribe
+  la historia. Al migrar se enlazan solo las coincidencias exactas; lo demás
+  conserva su texto para revisarlo. Hasta entonces **no se renombran los once
+  grados de hapkido**, que son lo que empareja. Antes de escribirla, ver
+  cuántas personas tienen más de una fila:
+
+  ```sql
+  SELECT user_id, count(*), array_agg(discipline || ':' || coalesce(current_grade, '-'))
+  FROM ecosystem.user_disciplines GROUP BY user_id HAVING count(*) > 1;
+  ```
 - **Un club puede no usar cinturones** (lo traía la hoja de ruta): sin lista,
   el campo desaparece de la ficha y del carnet.
 - **El carnet, los filtros y las estadísticas** con el cinturón de cada arte.
 - **En el portal**, el perfil y la ficha del miembro eligen el cinturón de la
-  lista del club, no de `CINTURONES_GRADO`.
+  lista del club, no de `CINTURONES_GRADO`. Se quita entonces la frase «Por
+  ahora, las fichas de los alumnos siguen con los cinturones de siempre»
+  (`catalog.descripcionOrg`).
 - El pie («DINAMYT Membresías · Hapkido») y los textos, en el mismo cambio.
 
 **Hecho cuando:** un club de taekwondo nace, elige su lista, da de alta un

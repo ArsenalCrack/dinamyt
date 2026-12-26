@@ -1,13 +1,12 @@
 import { Module } from '@nestjs/common';
-import { db } from '../../db';
 import { AuthModule } from '../auth/auth.module';
+import { OrganizationsModule } from '../organizations/organizations.module';
 import { CatalogController } from './catalog.controller';
-import { CATALOG_DB, CatalogService } from './catalog.service';
+import { CatalogService } from './catalog.service';
 
 @Module({
-  imports: [AuthModule],
+  imports: [AuthModule, OrganizationsModule],
   controllers: [CatalogController],
-  providers: [{ provide: CATALOG_DB, useValue: db }, CatalogService],
-  exports: [CatalogService],
+  providers: [CatalogService],
 })
 export class CatalogModule {}

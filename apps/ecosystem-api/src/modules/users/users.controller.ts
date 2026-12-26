@@ -25,6 +25,7 @@ import {
   validarAvatar,
   validarTipoSangre,
   validarGenero,
+  validarGrado,
   validarTema,
   validarIdioma,
 } from '../../common/validacion';
@@ -252,7 +253,7 @@ export class UsersController {
     body: { discipline: string; currentGrade?: string | null; since?: string | null },
   ) {
     await this.assertIsStaff(user, id);
-    return this.usersService.setDiscipline(id, body);
+    return this.usersService.setDiscipline(id, validarGrado(body));
   }
 
   // ── POST /users/:id/guardians — vincular acudiente ────────────────────────

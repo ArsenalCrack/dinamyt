@@ -2,7 +2,6 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
-  Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,134 +13,58 @@ import {
   martialArts,
   organizationArts,
   organizations,
-  orgMembers,
-  users,
 } from '../../db/schema';
-import { MAX_SALTOS_JERARQUIA } from '../../common/jerarquia';
-import { esRolGestor } from '../../common/roles';
-import { resolveCatalogSelection } from './catalog-resolution';
+import { padresDe } from '../../common/apps-de-la-org';
+import { cadenasDeMando } from '../../common/jerarquia';
+import type { JwtPayload } from '../auth/jwt.service';
+import { OrganizationsService } from '../organizations/organizations.service';
 import {
   catalogUuid,
   validateCopy,
+  validateDefaultList,
   validateList,
   validateSelection,
   type ListInput,
 } from './catalog.validation';
+import { listaQueRige } from './lista-que-rige';
 
-export const CATALOG_DB = 'CATALOG_DB';
 type Connection = Pick<typeof db, 'select' | 'insert' | 'update'>;
-type Org = Pick<
-  typeof organizations.$inferSelect,
-  'id' | 'parentId' | 'type' | 'isActive'
->;
+type Pase = Pick<JwtPayload, 'sub' | 'is_super_admin'>;
+type Art = typeof martialArts.$inferSelect;
 type List = typeof gradeLists.$inferSelect;
 type ListWithGrades = List & { grades: (typeof grades.$inferSelect)[] };
 
+/** Los tipos de organización que publican una lista para otras. */
+const PUBLICAN = ['FEDERATION', 'LEAGUE'];
+
 @Injectable()
 export class CatalogService {
-  constructor(@Inject(CATALOG_DB) private readonly database: typeof db) {}
+  constructor(private readonly organizations: OrganizationsService) {}
 
-  private async actor(connection: Connection, userId: string) {
-    const [user] = await connection
-      .select({
-        id: users.id,
-        isActive: users.isActive,
-        isSuperAdmin: users.isSuperAdmin,
-        borradaEl: users.borradaEl,
-      })
-      .from(users)
-      .where(eq(users.id, catalogUuid(userId)))
-      .limit(1);
-    if (!user || user.isActive !== true || user.borradaEl) {
-      throw new ForbiddenException('Tu cuenta no tiene acceso al catálogo.');
-    }
-    return user;
-  }
-
-  /** Se corta ante padres inactivos; un ciclo o exceso de profundidad nunca da permiso. */
-  private async chain(connection: Connection, orgId: string): Promise<Org[]> {
-    const result: Org[] = [];
-    const seen = new Set<string>();
-    let current: string | null = catalogUuid(orgId, 'organización');
-    while (current) {
-      if (seen.has(current) || result.length > MAX_SALTOS_JERARQUIA) {
-        throw new ConflictException(
-          'La jerarquía de la organización necesita revisión antes de usar el catálogo.',
-        );
-      }
-      seen.add(current);
-      const [org] = await connection
-        .select({
-          id: organizations.id,
-          parentId: organizations.parentId,
-          type: organizations.type,
-          isActive: organizations.isActive,
-        })
-        .from(organizations)
-        .where(eq(organizations.id, current))
-        .limit(1);
-      if (!org) {
-        if (!result.length)
-          throw new NotFoundException('La organización no existe.');
-        break;
-      }
-      if (org.isActive !== true) {
-        if (!result.length)
-          throw new ForbiddenException('La organización está desactivada.');
-        break;
-      }
-      result.push(org);
-      current = org.parentId;
-    }
-    return result;
-  }
-
-  private async manager(connection: Connection, userId: string, orgId: string) {
-    const actor = await this.actor(connection, userId);
-    const chain = await this.chain(connection, orgId);
-    if (actor.isSuperAdmin) return chain;
-    const memberships = await connection
-      .select({ orgId: orgMembers.orgId, role: orgMembers.role })
-      .from(orgMembers)
-      .where(
-        and(
-          eq(orgMembers.userId, actor.id),
-          inArray(
-            orgMembers.orgId,
-            chain.map((org) => org.id),
-          ),
-        ),
-      );
-    const direct = memberships.some(
-      (member) => member.orgId === orgId && esRolGestor(member.role),
-    );
-    const ancestors = new Set(
-      chain
-        .slice(1)
-        .filter((org) => ['FEDERATION', 'LEAGUE'].includes(org.type))
-        .map((org) => org.id),
-    );
-    const inherited = memberships.some(
-      (member) => ancestors.has(member.orgId) && member.role === 'admin',
-    );
-    if (!direct && !inherited)
-      throw new ForbiddenException('No gestionas esta organización.');
-    return chain;
-  }
-
-  private async owner(
-    connection: Connection,
-    userId: string,
-    ownerOrgId: string | null,
-  ) {
-    if (ownerOrgId !== null)
-      return this.manager(connection, userId, ownerOrgId);
-    const actor = await this.actor(connection, userId);
-    if (!actor.isSuperAdmin)
+  /**
+   * Deja pasar a quien puede tocar las listas de esa organización y devuelve
+   * de quién hereda, ella primero. Sin organización son las plantillas.
+   *
+   * Quién gestiona qué lo decide `OrganizationsService`, igual que en el resto
+   * del portal. Se llama ANTES de abrir la transacción: pregunta por otra
+   * conexión, y PGlite solo tiene una.
+   */
+  private async owner(user: Pase, orgId: string | null): Promise<string[]> {
+    if (!orgId) {
+      if (user.is_super_admin) return [];
       throw new ForbiddenException(
         'Solo el superadministrador puede mantener las plantillas de DINAMYT.',
       );
-    return [] as Org[];
+    }
+    await this.organizations.exigirGestorDe(
+      user.sub,
+      orgId,
+      user.is_super_admin,
+    );
+    const padres = await padresDe([orgId]);
+    if (!padres.has(orgId))
+      throw new NotFoundException('La organización no existe.');
+    return cadenasDeMando(padres, [orgId]).get(orgId)!;
   }
 
   private async activeArt(connection: Connection, id: string) {
@@ -186,101 +109,89 @@ export class CatalogService {
     }));
   }
 
-  private visibleFilter(chain: readonly Org[]) {
-    const ancestors = chain
-      .slice(1)
-      .filter((org) => ['FEDERATION', 'LEAGUE'].includes(org.type))
-      .map((org) => org.id);
+  /** Las suyas, y las publicadas por DINAMYT o por quien tiene por encima. */
+  private visibleFilter([orgId, ...ancestors]: readonly string[]) {
     return or(
-      and(isNull(gradeLists.ownerOrgId), eq(gradeLists.isPublished, true)),
-      eq(gradeLists.ownerOrgId, chain[0].id),
-      ancestors.length
-        ? and(
-            inArray(gradeLists.ownerOrgId, ancestors),
-            eq(gradeLists.isPublished, true),
-          )
-        : undefined,
+      eq(gradeLists.ownerOrgId, orgId),
+      and(
+        eq(gradeLists.isPublished, true),
+        or(
+          isNull(gradeLists.ownerOrgId),
+          inArray(gradeLists.ownerOrgId, ancestors),
+        ),
+      ),
     );
   }
 
   publicArts() {
-    return this.database
+    return db
       .select()
       .from(martialArts)
       .where(eq(martialArts.isActive, true))
       .orderBy(asc(martialArts.sortOrder), asc(martialArts.id));
   }
 
-  async publicCatalog() {
-    const arts = await this.publicArts();
-    const lists = arts.length
-      ? await this.loadLists(
-          this.database,
-          and(
-            inArray(
-              gradeLists.artId,
-              arts.map((art) => art.id),
-            ),
-            isNull(gradeLists.ownerOrgId),
-            eq(gradeLists.isPublished, true),
-          ),
-        )
-      : [];
-    return { arts, lists };
-  }
-
-  async adminCatalog(userId: string) {
-    await this.owner(this.database, userId, null);
-    const arts = await this.database
+  async adminCatalog(user: Pase) {
+    await this.owner(user, null);
+    const arts = await db
       .select()
       .from(martialArts)
       .orderBy(asc(martialArts.sortOrder), asc(martialArts.id));
     return {
       arts,
-      lists: await this.loadLists(this.database, isNull(gradeLists.ownerOrgId)),
+      lists: await this.loadLists(db, isNull(gradeLists.ownerOrgId)),
+      selections: arts.map((art) => ({
+        artId: art.id,
+        resolvedListId: art.defaultListId,
+      })),
     };
   }
 
-  async organizationCatalog(userId: string, rawOrgId: string) {
+  async organizationCatalog(user: Pase, rawOrgId: string) {
     const orgId = catalogUuid(rawOrgId, 'organización');
-    const chain = await this.manager(this.database, userId, orgId);
+    const chain = await this.owner(user, orgId);
     const arts = await this.publicArts();
-    const lists = arts.length
-      ? await this.loadLists(
-          this.database,
-          and(
-            this.visibleFilter(chain),
-            inArray(
-              gradeLists.artId,
-              arts.map((art) => art.id),
-            ),
-          ),
-        )
-      : [];
-    const selections = await this.database
-      .select()
-      .from(organizationArts)
-      .where(
+    const lists = await this.loadLists(
+      db,
+      and(
+        this.visibleFilter(chain),
         inArray(
-          organizationArts.orgId,
-          chain.map((org) => org.id),
-        ),
-      );
-    return {
-      arts,
-      lists,
-      selections: arts.map((art) =>
-        resolveCatalogSelection(
-          art.id,
-          chain.map((org) => org.id),
-          selections,
-          lists,
+          gradeLists.artId,
+          arts.map((art) => art.id),
         ),
       ),
-    };
+    );
+    return { arts, lists, selections: await this.selections(db, chain, arts) };
   }
 
-  private checkCompetitionGroups(art: { slug: string }, input: ListInput) {
+  /** Qué lista usa en cada arte la primera organización de la cadena. */
+  private async selections(
+    connection: Connection,
+    chain: readonly string[],
+    arts: readonly Art[],
+  ) {
+    const rows = await connection
+      .select({
+        orgId: organizationArts.orgId,
+        artId: organizationArts.artId,
+        selectionMode: organizationArts.selectionMode,
+        gradeListId: organizationArts.gradeListId,
+        ownerOrgId: gradeLists.ownerOrgId,
+      })
+      .from(organizationArts)
+      .leftJoin(gradeLists, eq(gradeLists.id, organizationArts.gradeListId))
+      .where(inArray(organizationArts.orgId, [...chain]));
+    return arts.map((art) => ({
+      artId: art.id,
+      resolvedListId: listaQueRige(
+        chain,
+        rows.filter((row) => row.artId === art.id),
+        art.defaultListId,
+      ),
+    }));
+  }
+
+  private checkCompetitionGroups(art: Art, input: ListInput) {
     if (
       art.slug !== 'hapkido' &&
       input.grades.some((grade) => grade.competitionGroup !== null)
@@ -291,35 +202,39 @@ export class CatalogService {
     }
   }
 
-  private async selectPublishedFederationList(
+  /** Lo que publica una federación o una liga pasa a ser lo que usa. */
+  private async selectPublishedList(connection: Connection, list: List) {
+    if (!list.ownerOrgId || !list.isPublished) return;
+    const [org] = await connection
+      .select({ type: organizations.type })
+      .from(organizations)
+      .where(eq(organizations.id, list.ownerOrgId));
+    if (!PUBLICAN.includes(org.type)) return;
+    await this.choose(connection, list.ownerOrgId, list.artId, {
+      selectionMode: 'list',
+      gradeListId: list.id,
+    });
+  }
+
+  private async choose(
     connection: Connection,
-    list: List,
-    chain: readonly Org[],
+    orgId: string,
+    artId: string,
+    selection: { selectionMode: string; gradeListId: string | null },
   ) {
-    if (
-      !list.ownerOrgId ||
-      !list.isPublished ||
-      !['FEDERATION', 'LEAGUE'].includes(chain[0]?.type)
-    )
-      return;
     await connection
       .insert(organizationArts)
-      .values({
-        orgId: list.ownerOrgId,
-        artId: list.artId,
-        selectionMode: 'list',
-        gradeListId: list.id,
-      })
+      .values({ orgId, artId, ...selection })
       .onConflictDoUpdate({
         target: [organizationArts.orgId, organizationArts.artId],
-        set: { selectionMode: 'list', gradeListId: list.id },
+        set: selection,
       });
   }
 
-  async createList(userId: string, value: unknown) {
+  async createList(user: Pase, value: unknown) {
     const input = validateList(value, 'create');
-    return this.database.transaction(async (tx) => {
-      const chain = await this.owner(tx, userId, input.ownerOrgId);
+    await this.owner(user, input.ownerOrgId);
+    return db.transaction(async (tx) => {
       const art = await this.activeArt(tx, input.artId);
       this.checkCompetitionGroups(art, input);
       const { grades: items, ...metadata } = input;
@@ -328,16 +243,15 @@ export class CatalogService {
         await tx
           .insert(grades)
           .values(items.map((grade) => ({ ...grade, listId: list.id })));
-      await this.selectPublishedFederationList(tx, list, chain);
+      await this.selectPublishedList(tx, list);
       return (await this.loadLists(tx, eq(gradeLists.id, list.id)))[0];
     });
   }
 
-  async copyList(userId: string, value: unknown) {
+  async copyList(user: Pase, value: unknown) {
     const input = validateCopy(value);
-    return this.database.transaction(async (tx) => {
-      const chain = await this.owner(tx, userId, input.ownerOrgId);
-      const actor = await this.actor(tx, userId);
+    const chain = await this.owner(user, input.ownerOrgId);
+    return db.transaction(async (tx) => {
       await tx
         .select({ id: gradeLists.id })
         .from(gradeLists)
@@ -347,7 +261,7 @@ export class CatalogService {
         tx,
         and(
           eq(gradeLists.id, input.sourceListId),
-          actor.isSuperAdmin ? undefined : this.visibleFilter(chain),
+          user.is_super_admin ? undefined : this.visibleFilter(chain),
         ),
       );
       if (!source)
@@ -386,65 +300,43 @@ export class CatalogService {
     });
   }
 
-  private async ensureUnused(connection: Connection, list: List) {
-    const selections = await connection
-      .select()
-      .from(organizationArts)
-      .where(eq(organizationArts.artId, list.artId));
-    if (
-      selections.some(
-        (selection) =>
-          selection.selectionMode === 'list' &&
-          selection.gradeListId === list.id,
-      )
-    ) {
-      throw new ConflictException(
-        'La lista está en uso. Cambia primero la selección de las organizaciones que la usan.',
+  /** Quien la usa tiene que haber elegido otra antes de que deje de estar. */
+  private async ensureUnused(connection: Connection, art: Art, list: List) {
+    if (art.defaultListId === list.id)
+      throw new BadRequestException(
+        'Es la plantilla en uso de este arte marcial. Pon otra en uso antes de volverla a borrador.',
       );
-    }
-    const lists = await connection
-      .select()
-      .from(gradeLists)
-      .where(
-        and(eq(gradeLists.artId, list.artId), eq(gradeLists.isPublished, true)),
-      )
-      .orderBy(asc(gradeLists.createdAt), asc(gradeLists.id));
-    // La ausencia de configuración también significa heredar. No basta mirar
-    // las filas de organization_arts para detectar consumidores de la plantilla.
-    const activeOrganizations = await connection
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.isActive, true));
-    for (const org of activeOrganizations) {
-      const configured = selections.find((row) => row.orgId === org.id);
-      if (configured && configured.selectionMode !== 'inherit') continue;
-      const chain = await this.chain(connection, org.id);
-      if (
-        resolveCatalogSelection(
-          list.artId,
-          chain.map((org) => org.id),
-          selections,
-          lists,
-        ).resolvedListId === list.id
-      ) {
-        throw new ConflictException(
-          'Una organización está heredando esta lista. Cambia primero su selección.',
-        );
-      }
-    }
+    const inUse = await connection
+      .select({ name: organizations.name })
+      .from(organizationArts)
+      .innerJoin(organizations, eq(organizations.id, organizationArts.orgId))
+      .where(eq(organizationArts.gradeListId, list.id))
+      .orderBy(asc(organizations.name))
+      .limit(4);
+    if (!inUse.length) return;
+    const names = inUse.slice(0, 3).map((org) => org.name);
+    if (inUse.length > names.length) names.push('…');
+    throw new BadRequestException(
+      `La lista está en uso en: ${names.join(', ')}. Hay que elegir otra allí antes de volverla a borrador.`,
+    );
   }
 
-  async updateList(userId: string, rawListId: string, value: unknown) {
+  async updateList(user: Pase, rawListId: string, value: unknown) {
     const listId = catalogUuid(rawListId, 'lista');
     const input = validateList(value, 'update');
-    return this.database.transaction(async (tx) => {
+    // El dueño de una lista no cambia nunca: se puede mirar sin bloquearla.
+    const [current] = await db
+      .select({ ownerOrgId: gradeLists.ownerOrgId })
+      .from(gradeLists)
+      .where(eq(gradeLists.id, listId));
+    if (!current) throw new NotFoundException('La lista no existe.');
+    await this.owner(user, current.ownerOrgId);
+    return db.transaction(async (tx) => {
       const [old] = await tx
         .select()
         .from(gradeLists)
         .where(eq(gradeLists.id, listId))
         .for('update');
-      if (!old) throw new NotFoundException('La lista no existe.');
-      const chain = await this.owner(tx, userId, old.ownerOrgId);
       if (old.revision !== input.revision)
         throw new ConflictException(
           'La lista cambió mientras la editabas. Recárgala antes de guardar.',
@@ -452,7 +344,7 @@ export class CatalogService {
       const art = await this.activeArt(tx, old.artId);
       this.checkCompetitionGroups(art, input);
       if (old.isPublished && !input.isPublished)
-        await this.ensureUnused(tx, old);
+        await this.ensureUnused(tx, art, old);
       const previous = await tx
         .select({ id: grades.id })
         .from(grades)
@@ -467,15 +359,9 @@ export class CatalogService {
       const [list] = await tx
         .update(gradeLists)
         .set({ ...metadata, revision: revision + 1, updatedAt: new Date() })
-        .where(
-          and(eq(gradeLists.id, listId), eq(gradeLists.revision, revision)),
-        )
+        .where(eq(gradeLists.id, listId))
         .returning();
-      if (!list)
-        throw new ConflictException(
-          'La lista cambió mientras la editabas. Recárgala antes de guardar.',
-        );
-      // Los grados retirados siguen existiendo: las referencias históricas nunca se borran.
+      // Un grado retirado se apaga y no se borra: puede haber quien lo tenga.
       await tx
         .update(grades)
         .set({ isActive: false })
@@ -488,14 +374,14 @@ export class CatalogService {
             .where(and(eq(grades.id, id), eq(grades.listId, listId)));
         else await tx.insert(grades).values({ ...grade, listId });
       }
-      if (!old.isPublished && list.isPublished)
-        await this.selectPublishedFederationList(tx, list, chain);
+      if (!old.isPublished) await this.selectPublishedList(tx, list);
       return (await this.loadLists(tx, eq(gradeLists.id, listId)))[0];
     });
   }
 
+  /** Qué lista usa una organización en un arte. */
   async setOrganizationArt(
-    userId: string,
+    user: Pase,
     rawOrgId: string,
     rawArtId: string,
     value: unknown,
@@ -503,50 +389,64 @@ export class CatalogService {
     const orgId = catalogUuid(rawOrgId, 'organización');
     const artId = catalogUuid(rawArtId, 'arte marcial');
     const input = validateSelection(value);
-    return this.database.transaction(async (tx) => {
-      const chain = await this.manager(tx, userId, orgId);
-      await this.activeArt(tx, artId);
-      // Serializa selección frente a despublicación, incluso cuando la lista se hereda.
-      await tx
-        .select({ id: gradeLists.id })
-        .from(gradeLists)
-        .where(and(this.visibleFilter(chain), eq(gradeLists.artId, artId)))
-        .orderBy(asc(gradeLists.id))
-        .for('share');
-      const lists = await this.loadLists(
-        tx,
-        and(this.visibleFilter(chain), eq(gradeLists.artId, artId)),
-      );
-      if (
-        input.gradeListId &&
-        !lists.some((list) => list.id === input.gradeListId && list.isPublished)
-      ) {
-        throw new BadRequestException(
-          'Selecciona una lista publicada y disponible para esta organización y arte marcial.',
+    const chain = await this.owner(user, orgId);
+    return db.transaction(async (tx) => {
+      const art = await this.activeArt(tx, artId);
+      if (input.gradeListId)
+        await this.lockPublished(
+          tx,
+          artId,
+          input.gradeListId,
+          this.visibleFilter(chain),
         );
-      }
-      await tx
-        .insert(organizationArts)
-        .values({ orgId, artId, ...input })
-        .onConflictDoUpdate({
-          target: [organizationArts.orgId, organizationArts.artId],
-          set: input,
-        });
-      const selections = await tx
-        .select()
-        .from(organizationArts)
-        .where(
-          inArray(
-            organizationArts.orgId,
-            chain.map((org) => org.id),
-          ),
-        );
-      return resolveCatalogSelection(
-        artId,
-        chain.map((org) => org.id),
-        selections,
-        lists,
-      );
+      await this.choose(tx, orgId, artId, input);
+      return (await this.selections(tx, chain, [art]))[0];
     });
+  }
+
+  /** Qué plantilla usa en un arte quien no ha elegido lista. */
+  async setDefaultList(user: Pase, rawArtId: string, value: unknown) {
+    const artId = catalogUuid(rawArtId, 'arte marcial');
+    const listId = validateDefaultList(value);
+    await this.owner(user, null);
+    return db.transaction(async (tx) => {
+      await this.activeArt(tx, artId);
+      await this.lockPublished(
+        tx,
+        artId,
+        listId,
+        isNull(gradeLists.ownerOrgId),
+      );
+      await tx
+        .update(martialArts)
+        .set({ defaultListId: listId })
+        .where(eq(martialArts.id, artId));
+      return { artId, resolvedListId: listId };
+    });
+  }
+
+  /** Que nadie la vuelva a borrador mientras otro la está eligiendo. */
+  private async lockPublished(
+    connection: Connection,
+    artId: string,
+    listId: string,
+    visible?: SQL,
+  ) {
+    const [list] = await connection
+      .select({ id: gradeLists.id })
+      .from(gradeLists)
+      .where(
+        and(
+          eq(gradeLists.id, listId),
+          eq(gradeLists.artId, artId),
+          eq(gradeLists.isPublished, true),
+          visible,
+        ),
+      )
+      .for('share');
+    if (!list)
+      throw new BadRequestException(
+        'Esa lista no se puede usar aquí: tiene que estar publicada y ser de este arte marcial.',
+      );
   }
 }

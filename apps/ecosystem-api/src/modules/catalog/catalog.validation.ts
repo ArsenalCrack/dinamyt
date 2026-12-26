@@ -22,31 +22,10 @@ export const COMPETITION_GROUPS = [
   'AVANZADO',
   'NEGRO',
 ] as const;
-const COLORS = new Set([
-  'white',
-  'yellow',
-  'orange',
-  'green',
-  'blue',
-  'red',
-  'brown',
-  'black',
-  'gray',
-  'grey',
-  'purple',
-  'pink',
-  'cyan',
-  'gold',
-  'violet',
-  'navy',
-  'teal',
-  'maroon',
-  'silver',
-  'lime',
-]);
 
 export interface GradeInput {
   id?: string;
+  /** El puesto en la lista: el primero es 1. No se recibe, sale del orden. */
   sortOrder: number;
   name: string;
   family: (typeof GRADE_FAMILIES)[number];
@@ -106,14 +85,14 @@ function text(
   return clean || null;
 }
 
-export function catalogUuid(value: unknown, label = 'identificador'): string {
+export function catalogUuid(value: unknown, label: string): string {
   if (
     typeof value !== 'string' ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       value,
     )
   ) {
-    throw new BadRequestException(`El ${label} no es válido.`);
+    throw new BadRequestException(`Identificador no válido: ${label}.`);
   }
   return value.toLowerCase();
 }
@@ -149,10 +128,10 @@ function choice<T extends string>(
 }
 
 function color(value: unknown): string {
-  const clean = text(value, 'color', 20, true)!.toLowerCase();
-  if (!COLORS.has(clean) && !/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/.test(clean)) {
+  const clean = text(value, 'color', 7, true)!.toLowerCase();
+  if (!/^#[0-9a-f]{6}$/.test(clean)) {
     throw new BadRequestException(
-      'El color debe ser un nombre admitido o un hexadecimal de tres o seis cifras.',
+      'El color debe ser un hexadecimal de seis cifras, como #2266ff.',
     );
   }
   return clean;
@@ -197,12 +176,10 @@ export function validateList(value: unknown, mode: 'create' | 'update') {
     );
   }
   const ids = new Set<string>();
-  const orders = new Set<number>();
   const names = new Set<string>();
-  const grades = row.grades.map((value): GradeInput => {
+  const grades = row.grades.map((value, index): GradeInput => {
     const grade = object(value, [
       'id',
-      'sortOrder',
       'name',
       'family',
       'number',
@@ -212,9 +189,7 @@ export function validateList(value: unknown, mode: 'create' | 'update') {
       'competitionGroup',
     ]);
     const id =
-      grade.id === undefined
-        ? undefined
-        : catalogUuid(grade.id, 'identificador del grado');
+      grade.id === undefined ? undefined : catalogUuid(grade.id, 'grado');
     if (mode === 'create' && id)
       throw new BadRequestException(
         'Los grados nuevos no pueden traer un identificador.',
@@ -224,10 +199,6 @@ export function validateList(value: unknown, mode: 'create' | 'update') {
         'Un grado no puede aparecer dos veces en la lista.',
       );
     if (id) ids.add(id);
-    const sortOrder = integer(grade.sortOrder, 'orden', 0, 10000);
-    if (orders.has(sortOrder))
-      throw new BadRequestException('Cada grado debe tener un orden distinto.');
-    orders.add(sortOrder);
     const name = text(grade.name, 'nombre del grado', 50, true)!;
     const normalizedName = name
       .normalize('NFKC')
@@ -259,7 +230,7 @@ export function validateList(value: unknown, mode: 'create' | 'update') {
     }
     return {
       ...(id ? { id } : {}),
-      sortOrder,
+      sortOrder: index + 1,
       name,
       family: choice(grade.family, GRADE_FAMILIES, 'tipo de grado'),
       number:
@@ -353,4 +324,9 @@ export function validateSelection(value: unknown) {
     );
   }
   return { selectionMode, gradeListId };
+}
+
+export function validateDefaultList(value: unknown) {
+  const row = object(value, ['gradeListId']);
+  return catalogUuid(row.gradeListId, 'lista de grados');
 }

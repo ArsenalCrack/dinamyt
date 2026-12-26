@@ -58,8 +58,8 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 **Por qué este orden.** El 0 va delante porque es lo único de la lista que
 puede acabar en un reclamo ante la SIC: lo que la política promete tiene que
 sostenerlo el código, y lo que falta ahí es tuyo (0.1). El 1 es la prioridad
-que pusiste el 31 de octubre: el catálogo ya está escrito y probado, y le falta
-revisarse y desplegarse. Del 2 al 4 cuestan minutos y cierran riesgos que ya
+que pusiste el 31 de octubre: el catálogo ya está escrito, revisado y probado, y
+le falta desplegarse. Del 2 al 4 cuestan minutos y cierran riesgos que ya
 existen hoy. El 5 y el 6 son seguridad de lo que está en producción todos los
 días. La arquitectura del evento ya está entera en código —el candado de sede y
 la publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano
@@ -148,8 +148,8 @@ hace, o lo que solo tú puedes decidir.
 
 - **thermos** (dos revisores: fallos y seguridad, y calidad) sobre cada rama
   antes de fusionarla. Se lanza con `/thermos`. El 15 oct revisó
-  `feat/borrar-cuenta` y el 31 oct el portal: lo que quedó para después está
-  en 0.5 y 0.6.
+  `feat/borrar-cuenta`, el 31 oct el portal y el 26 dic el catálogo: lo que
+  quedó para después está en 0.5, 0.6 y 0.7.
 - **La campaña de diseño de las cuatro webs** (15 oct): antislop, las guías
   web de Vercel, la skill de rediseño, un `DESIGN.md` y capturas de antes y
   después, app por app. **Dónde va y qué falta: `auditoria/ESTADO.md`.** El
@@ -232,6 +232,32 @@ revisores: fallos y calidad). Lo de antes de fusionar se hizo; esto quedó:
   sin prueba; el `?? 'hapkido'` de perfil y de la ficha del miembro, repetido
   (va con la fase 2 de `PLAN-MULTIARTE.md`).
 
+### 0.7 · Lo que thermos dejó para después (26 dic, el catálogo)
+
+La revisión de `codex/catalogo-multiarte` (dos revisores: fallos y calidad). Lo
+de antes de fusionar se hizo; esto quedó:
+
+- **Una lista a medio editar se pierde** al cambiar de organización, al irse a
+  otra pantalla del portal o a los 20 minutos sin tocar nada. Solo avisa al
+  cerrar la pestaña. Guardarla en `sessionStorage`.
+- **Una lista creada por error no se puede borrar**, y mientras exista no deja
+  eliminar su organización. Un «Eliminar» para las que nunca se publicaron.
+- **Quien se va de una federación sigue apuntando a su lista.** Ya no la usa,
+  pero la federación no puede volverla a borrador, y el aviso le nombra un club
+  que ya no es suyo. Soltar la elección al cambiar de federación.
+- **Repetir un «crear» o un «copiar» que se cortó deja la lista dos veces.**
+- **Dos personas guardando a la vez solo se probó con PGlite**, que tiene una
+  sola conexión: los bloqueos no se han visto competir en PostgreSQL.
+- **Reglas repetidas que nadie vigila**: `family` y `competition_group` no
+  tienen CHECK en la base (`pattern` sí); `slug === 'hapkido'` decide los
+  grupos de competencia en la API y en el portal, y debería ser un dato del
+  arte; ninguna prueba compara el esquema de Drizzle con lo que dejan las
+  migraciones.
+- **Archivos grandes**: las cuatro tablas, a `schema/catalogo.ts`; los textos
+  `catalog.*`, con la partición de `i18n.tsx` de 0.6.
+- **`catalogo-migracion-ensayo.mjs`** ya cumplió cuando la 0025 esté en la VPS:
+  borrarlo, con su comando de `package.json` y de `OPERAR.md` §4.26.
+
 ---
 
 ## 1 · Varias artes marciales
@@ -246,8 +272,8 @@ están en [docs/multiarte/referencias.md](docs/multiarte/referencias.md),
 investigadas por encargo del dueño el 15 nov. Se empieza por taekwondo WT;
 un plan de pago cubre todas las artes del club.
 
-1. **El catálogo** de artes y listas de cinturones, en el ecosistema: escrito y
-   probado en local; falta `/thermos`, fusionarlo y desplegarlo.
+1. **El catálogo** de artes y listas de cinturones, en el ecosistema: escrito,
+   revisado y probado en local; falta fusionarlo y desplegarlo.
 2. **Membresías**: el club elige sus artes y sus cinturones.
 3. **Campeonatos**: el campeonato elige arte, reglamento y modalidades.
 4. **Academy** lee el mismo catálogo antes de encenderse (tarea 7).

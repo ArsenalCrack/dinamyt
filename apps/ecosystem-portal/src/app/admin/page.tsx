@@ -438,7 +438,7 @@ export default function AdminEcosistemaPage() {
 
       {/* ── CUENTAS BLOQUEADAS por intentos fallidos ────────────────────── */}
       <CuentasBloqueadas ocupado={ocupado} />
-      <CatalogoGrados />
+      <CatalogoGrados orgId={null} />
 
       {/* ── El reparto del ancho ──
           Antes eran dos columnas iguales, y la de la derecha —miembros y

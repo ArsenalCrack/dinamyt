@@ -4,8 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ACADEMY_EN_EL_PORTAL } from '@/lib/apps';
-import { enLista } from '@/lib/artes';
-import { ArtesCatalogo, useArtesCatalogo } from '@/components/ArtesCatalogo';
+import { enLista, useArtes } from '@/lib/artes';
 import { CORREO_ADMIN } from '@/lib/contacto';
 import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { BarraPublica } from '@/components/BarraPublica';
@@ -105,7 +104,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <ArtesCatalogo><main className="min-h-screen">
+    <main className="min-h-screen">
       {/* ── Barra superior ─────────────────────────────────────────────── */}
       {/* El fondo, el desenfoque y el borde los pone `.barra-superior`
           (`packages/shared/estilos.css`). Estaban escritos aquí en línea con
@@ -233,7 +232,7 @@ export default function HomePage() {
 
       {/* El pie ya no vive aquí: es el mismo del layout, en todas las
           pantallas (`components/PieDePagina.tsx`). */}
-    </main></ArtesCatalogo>
+    </main>
   );
 }
 
@@ -447,11 +446,7 @@ function Aplicaciones() {
             </li>
           ))}
         </ul>
-        {app.nota && (
-          <p className="mt-5 text-base text-muted">
-            <app.nota />
-          </p>
-        )}
+        {app.nota && <app.nota />}
         {app.cta ? (
           <a href={app.cta.href} className="btn btn-outline mt-6">
             {t(app.cta.texto)}
@@ -503,7 +498,7 @@ const ROLES: ClaveTexto[] = [
 
 function ArtesYRoles() {
   const { t } = useI18n();
-  const artes = useArtesCatalogo();
+  const artes = useArtes();
   return (
     <section
       className="border-y py-8"
@@ -512,11 +507,11 @@ function ArtesYRoles() {
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 sm:px-6">
         {/* `translate="no"`: los nombres de las artes se dicen igual en los dos
             idiomas, y el traductor del navegador los cambiaba (002, nº 14). */}
-        {artes.length > 0 && <FilaDeInsignias
+        <FilaDeInsignias
           titulo={t('portada.paraTuArte')}
           textos={artes.map((a) => a.name)}
           sinTraducir
-        />}
+        />
         <FilaDeInsignias titulo={t('portada.cadaQuien')} textos={ROLES.map((rol) => t(rol))} />
       </div>
     </section>
@@ -548,16 +543,20 @@ function FilaDeInsignias({
   );
 }
 
-/** «Reglamentos de competencia: hapkido.», armada con `lib/artes.ts`. */
+/**
+ * «Reglamentos de competencia: hapkido.», armada con `lib/artes.ts`. En
+ * minúscula, como se escriben los deportes dentro de una frase.
+ */
 function NotaDeReglamentos() {
   const { t, idioma } = useI18n();
-  const artes = useArtesCatalogo();
-  const conReglamento = artes.filter((a) => a.competitionEnabled).map((a) => a.name);
+  const conReglamento = useArtes()
+    .filter((a) => a.competitionEnabled)
+    .map((a) => a.name.toLocaleLowerCase(idioma));
   if (conReglamento.length === 0) return null;
   return (
-    <>
+    <p className="mt-5 text-base text-muted">
       {t('apps.camp.reglamentos')} <span translate="no">{enLista(conReglamento, idioma)}</span>.
-    </>
+    </p>
   );
 }
 

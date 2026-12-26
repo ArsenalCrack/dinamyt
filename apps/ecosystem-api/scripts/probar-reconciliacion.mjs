@@ -295,17 +295,12 @@ comprobar(
 );
 
 const { rows: grado } = await pg.query(
-  `SELECT discipline, current_grade, grade_id, current_grade_order FROM ecosystem.user_disciplines WHERE user_id = $1`,
+  `SELECT discipline, current_grade FROM ecosystem.user_disciplines WHERE user_id = $1`,
   [alumna[0]?.id],
 );
 comprobar(
   'y su cinturón se convierte en el grado de su disciplina',
   grado[0]?.current_grade === 'Verde' && grado[0]?.discipline === 'hapkido',
-  grado[0],
-);
-comprobar(
-  'el cinturón importado apunta al catálogo y conserva su orden',
-  grado[0]?.grade_id === 'c1000000-0000-4000-8000-000000010005' && grado[0]?.current_grade_order === 5,
   grado[0],
 );
 

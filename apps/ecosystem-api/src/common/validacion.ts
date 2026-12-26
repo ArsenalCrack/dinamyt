@@ -89,6 +89,54 @@ export function validarFechaNacimiento(fecha: Date) {
 }
 
 /**
+ * El grado de una persona en una disciplina, y desde cuándo la entrena.
+ *
+ * `undefined` es «no lo toques» y `null` es «bórralo»: los dos pasan. Los topes
+ * son los de las columnas de `user_disciplines`; sin mirarlos aquí, un texto
+ * largo, uno con un carácter nulo o un 30 de febrero salían como un 500.
+ */
+export function validarGrado<
+  T extends {
+    discipline: string;
+    currentGrade?: string | null;
+    since?: string | null;
+  },
+>(datos: T): T {
+  const cabe = (texto: unknown, max: number) =>
+    typeof texto === 'string' &&
+    texto.trim() !== '' &&
+    texto.length <= max &&
+    !/\p{Cc}/u.test(texto);
+  if (!cabe(datos?.discipline, 80)) {
+    throw new BadRequestException(
+      'Indica una disciplina de hasta 80 caracteres.',
+    );
+  }
+  if (datos.currentGrade != null && !cabe(datos.currentGrade, 50)) {
+    throw new BadRequestException(
+      'Indica un grado de hasta 50 caracteres, o null para quitarlo.',
+    );
+  }
+  if (datos.since != null && !esFechaCivil(datos.since)) {
+    throw new BadRequestException(
+      'La fecha de inicio debe ser una fecha válida con formato AAAA-MM-DD.',
+    );
+  }
+  return datos;
+}
+
+function esFechaCivil(valor: unknown): boolean {
+  if (typeof valor !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    return false;
+  }
+  const dia = new Date(valor);
+  // Ida y vuelta: `new Date('2026-02-30')` no falla, da el 2 de marzo.
+  return (
+    !Number.isNaN(dia.getTime()) && dia.toISOString().slice(0, 10) === valor
+  );
+}
+
+/**
  * Géneros que reconoce el ecosistema.
  *
  * Dos valores y en mayúsculas porque así los guarda Campeonatos

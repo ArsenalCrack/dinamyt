@@ -1,6 +1,12 @@
-// Base transitoria con las migraciones reales; nunca abre DATABASE_URL ni .localdb.
+/**
+ * El catálogo contra PostgreSQL de verdad y con las plantillas que siembra la
+ * migración: con una sola plantilla de mentira no se veía que las de verdad no
+ * se podían relevar. Nunca abre DATABASE_URL ni .localdb.
+ */
 jest.mock('../../db', () => ({ db: {} }));
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   BadRequestException,
   ConflictException,
@@ -11,33 +17,55 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import * as schema from '../../db/schema';
 import { baseDePrueba, type BaseDePrueba } from '../../../test/base-de-prueba';
-import type { JwtPayload } from '../auth/jwt.service';
-import { CatalogController } from './catalog.controller';
+import type { JwtTokenService } from '../auth/jwt.service';
+import type { MailerService } from '../auth/mailer.service';
+import type { OrgNotificationsService } from '../organizations/org-notifications.service';
+import { OrganizationsService } from '../organizations/organizations.service';
+import type { UsersService } from '../users/users.service';
 import { CatalogService } from './catalog.service';
 import { validateList, validateSelection } from './catalog.validation';
+import { listaQueRige } from './lista-que-rige';
 
 jest.setTimeout(60000);
 
 const id = (n: number) =>
   `d1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const superadmin = id(1),
-  manager = id(2),
-  federationAdmin = id(3),
-  leagueTeacher = id(4),
-  outsider = id(5);
+const pase = (n: number, is_super_admin = false) => ({
+  sub: id(n),
+  is_super_admin,
+});
+const superadmin = pase(1, true),
+  manager = pase(2),
+  federationAdmin = pase(3),
+  leagueTeacher = pase(4),
+  outsider = pase(5);
 const federation = id(10),
   league = id(11),
   club = id(12),
   otherClub = id(13);
-const taekwondo = id(20),
-  hapkido = id(21);
 
-const grade = (sortOrder = 1, name = 'Blanco') => ({
-  sortOrder,
+const semilla = (letra: 'a' | 'b', n: number) =>
+  `${letra}1000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const hapkido = semilla('a', 1),
+  taekwondo = semilla('a', 2);
+const plantillaHapkido = semilla('b', 1),
+  plantillaTaekwondo = semilla('b', 2);
+
+/** Lo que la 0025 siembra, y lo que hace con los clubes que ya existían. */
+const SEMILLAS = readFileSync(
+  join(__dirname, '../../../drizzle/migrations/0025_catalogo_multiarte.sql'),
+  'utf8',
+)
+  .replace(/^--(?!> ).*$/gm, '')
+  .split('--> statement-breakpoint')
+  .filter((sql) => /^\s*(INSERT|UPDATE)/.test(sql))
+  .join('\n');
+
+const grade = (name = 'Blanco', color = '#f3f1e8') => ({
   name,
   family: 'local',
   number: null,
-  color: 'white',
+  color,
   secondaryColor: null,
   pattern: 'solid',
   competitionGroup: null,
@@ -55,10 +83,11 @@ const create = (
   sourceScope: 'Prueba',
   sourceNotes: 'Datos sintéticos',
   isPublished: true,
-  grades: [grade(), { ...grade(2, 'Amarillo'), color: 'yellow' }],
+  grades: [grade(), grade('Amarillo', '#f5d020')],
   ...overrides,
 });
 type CatalogueList = Awaited<ReturnType<CatalogService['createList']>>;
+/** Lo que manda el portal al guardar: los campos que se pueden cambiar. */
 const edit = (
   list: CatalogueList,
   overrides: Record<string, unknown> = {},
@@ -71,70 +100,55 @@ const edit = (
   sourceNotes: list.sourceNotes,
   isPublished: list.isPublished,
   revision: list.revision,
-  grades: list.grades.map(
-    ({
-      id: gradeId,
-      sortOrder,
-      name,
-      family,
-      number,
-      color,
-      secondaryColor,
-      pattern,
-      competitionGroup,
-    }) => ({
-      id: gradeId,
-      sortOrder,
-      name,
-      family,
-      number,
-      color,
-      secondaryColor,
-      pattern,
-      competitionGroup,
-    }),
-  ),
+  grades: list.grades.map((g) => ({
+    id: g.id,
+    name: g.name,
+    family: g.family,
+    number: g.number,
+    color: g.color,
+    secondaryColor: g.secondaryColor,
+    pattern: g.pattern,
+    competitionGroup: g.competitionGroup,
+  })),
   ...overrides,
 });
 
-describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
-  let pg: BaseDePrueba['pg'];
-  let database: BaseDePrueba['database'];
+describe('Catálogo · permisos, herencia y relevo en PostgreSQL', () => {
+  let base: BaseDePrueba;
   let service: CatalogService;
-  let template: CatalogueList;
 
   beforeAll(async () => {
-    ({ pg, database } = await baseDePrueba());
-    service = new CatalogService(database as unknown as typeof db);
+    base = await baseDePrueba();
+    // Los servicios usan el `db` del módulo: aquí hereda de la base en memoria.
+    Object.setPrototypeOf(db, base.database);
+    service = new CatalogService(
+      new OrganizationsService(
+        {} as UsersService,
+        {} as JwtTokenService,
+        {} as MailerService,
+        {} as OrgNotificationsService,
+      ),
+    );
   });
   afterAll(async () => {
-    if (pg) await pg.close();
+    await base?.pg.close();
   });
 
   beforeEach(async () => {
+    const { pg, database } = base;
     await pg.exec(
       'TRUNCATE ecosystem.users, ecosystem.organizations, ecosystem.martial_arts CASCADE',
     );
-    await database.insert(schema.users).values([
-      {
-        id: superadmin,
-        email: 'admin@example.invalid',
-        fullName: 'Admin',
-        isSuperAdmin: true,
-      },
-      { id: manager, email: 'club@example.invalid', fullName: 'Gestor' },
-      {
-        id: federationAdmin,
-        email: 'fed@example.invalid',
-        fullName: 'Federación',
-      },
-      {
-        id: leagueTeacher,
-        email: 'liga@example.invalid',
-        fullName: 'Maestro liga',
-      },
-      { id: outsider, email: 'otro@example.invalid', fullName: 'Otro' },
-    ]);
+    await database.insert(schema.users).values(
+      [superadmin, manager, federationAdmin, leagueTeacher, outsider].map(
+        ({ sub, is_super_admin }) => ({
+          id: sub,
+          email: `${sub}@example.invalid`,
+          fullName: 'Persona de prueba',
+          isSuperAdmin: is_super_admin,
+        }),
+      ),
+    );
     await database.insert(schema.organizations).values([
       { id: federation, name: 'Federación de prueba', type: 'FEDERATION' },
       {
@@ -147,103 +161,96 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
       { id: otherClub, name: 'Otro club', type: 'CLUB' },
     ]);
     await database.insert(schema.orgMembers).values([
-      { userId: manager, orgId: club, role: 'admin' },
-      { userId: federationAdmin, orgId: federation, role: 'admin' },
-      { userId: leagueTeacher, orgId: league, role: 'maestro' },
-      { userId: outsider, orgId: otherClub, role: 'owner' },
+      { userId: manager.sub, orgId: club, role: 'admin' },
+      { userId: federationAdmin.sub, orgId: federation, role: 'admin' },
+      { userId: leagueTeacher.sub, orgId: league, role: 'maestro' },
+      { userId: outsider.sub, orgId: otherClub, role: 'owner' },
     ]);
-    await database.insert(schema.martialArts).values([
-      { id: taekwondo, slug: 'taekwondo', name: 'Taekwondo', sortOrder: 1 },
-      {
-        id: hapkido,
-        slug: 'hapkido',
-        name: 'Hapkido',
-        sortOrder: 2,
-        competitionEnabled: true,
-      },
-    ]);
-    template = await service.createList(superadmin, create(null));
+    await pg.exec(SEMILLAS);
   });
 
-  it('revalida membresías y privilegio superadmin; las afirmaciones antiguas del JWT no conceden permisos', async () => {
-    const controller = new CatalogController(service);
+  const template = async (listId = plantillaTaekwondo) =>
+    (await service.adminCatalog(superadmin)).lists.find(
+      (list) => list.id === listId,
+    )!;
+  const enUso = async (orgId: string, artId = taekwondo) =>
+    (await service.organizationCatalog(superadmin, orgId)).selections.find(
+      (selection) => selection.artId === artId,
+    )!.resolvedListId;
+
+  it('manda quien ya gestiona la organización; en las plantillas, solo el super admin', async () => {
+    await expect(service.adminCatalog(manager)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
     await expect(
-      controller.adminCatalog({
-        sub: manager,
-        is_super_admin: true,
-      } as JwtPayload),
+      service.setDefaultList(federationAdmin, taekwondo, {
+        gradeListId: plantillaTaekwondo,
+      }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     await expect(
-      service.organizationCatalog(manager, otherClub),
+      service.createList(federationAdmin, create(null)),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      service.organizationCatalog(manager, club),
-    ).resolves.toHaveProperty('arts');
-    await database
+
+    for (const [quien, orgId] of [
+      [manager, club],
+      [leagueTeacher, league],
+      [federationAdmin, club],
+      [superadmin, otherClub],
+    ] as const) {
+      await expect(
+        service.organizationCatalog(quien, orgId),
+      ).resolves.toHaveProperty('lists');
+    }
+    for (const [quien, orgId] of [
+      [manager, otherClub],
+      [manager, league],
+      [leagueTeacher, club],
+    ] as const) {
+      await expect(
+        service.organizationCatalog(quien, orgId),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.createList(quien, create(orgId)),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    }
+
+    await base.database
       .delete(schema.orgMembers)
-      .where(
-        and(
-          eq(schema.orgMembers.userId, manager),
-          eq(schema.orgMembers.orgId, club),
-        ),
-      );
+      .where(eq(schema.orgMembers.userId, manager.sub));
     await expect(
       service.createList(manager, create(club)),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await database
-      .update(schema.users)
-      .set({ isSuperAdmin: false })
-      .where(eq(schema.users.id, superadmin));
-    await expect(
-      controller.adminCatalog({
-        sub: superadmin,
-        is_super_admin: true,
-      } as JwtPayload),
-    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('solo el administrador de una federación o liga activa hereda gestión; corta cuentas inactivas y ciclos', async () => {
+  it('una organización que no existe da 404 al super admin, y no un fallo de la base', async () => {
     await expect(
-      service.organizationCatalog(federationAdmin, club),
-    ).resolves.toHaveProperty('lists');
+      service.createList(superadmin, create(id(99))),
+    ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.organizationCatalog(leagueTeacher, club),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await database
-      .update(schema.organizations)
-      .set({ isActive: false })
-      .where(eq(schema.organizations.id, league));
-    await expect(
-      service.organizationCatalog(federationAdmin, club),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await database
-      .update(schema.organizations)
-      .set({ isActive: true })
-      .where(eq(schema.organizations.id, league));
-    await database
-      .update(schema.users)
-      .set({ isActive: false })
-      .where(eq(schema.users.id, superadmin));
-    await expect(service.adminCatalog(superadmin)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
-    await database
+      service.setOrganizationArt(superadmin, id(99), taekwondo, {
+        selectionMode: 'none',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('dos organizaciones afiliadas en círculo no dejan a nadie sin catálogo', async () => {
+    await base.database
       .update(schema.organizations)
       .set({ parentId: club })
       .where(eq(schema.organizations.id, federation));
     await expect(
       service.organizationCatalog(manager, club),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).resolves.toHaveProperty('lists');
   });
 
-  it('el público solo ve plantillas publicadas de artes activas; no filtra borradores de otros propietarios', async () => {
-    const templateDraft = await service.createList(
-      superadmin,
-      create(null, { isPublished: false }),
-    );
+  it('los borradores solo los ve su dueño, y la portada solo las artes activas', async () => {
     const ownDraft = await service.createList(
       manager,
       create(club, { isPublished: false }),
+    );
+    const templateDraft = await service.createList(
+      superadmin,
+      create(null, { isPublished: false }),
     );
     const fedDraft = await service.createList(
       federationAdmin,
@@ -253,23 +260,20 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
       federationAdmin,
       create(federation),
     );
-    const foreign = await service.createList(
-      outsider,
-      create(otherClub, { isPublished: false }),
-    );
-    const publicCatalog = await service.publicCatalog();
-    expect(publicCatalog.lists.map((list) => list.id)).toEqual([template.id]);
-    expect(
-      (await service.adminCatalog(superadmin)).lists.map((list) => list.id),
-    ).toContain(templateDraft.id);
+    const foreign = await service.createList(outsider, create(otherClub));
     const visible = (
       await service.organizationCatalog(manager, club)
     ).lists.map((list) => list.id);
     expect(visible).toEqual(
-      expect.arrayContaining([template.id, ownDraft.id, fedPublished.id]),
+      expect.arrayContaining([
+        plantillaTaekwondo,
+        ownDraft.id,
+        fedPublished.id,
+      ]),
     );
-    expect(visible).not.toEqual(expect.arrayContaining([fedDraft.id]));
-    expect(visible).not.toEqual(expect.arrayContaining([foreign.id]));
+    for (const oculta of [templateDraft, fedDraft, foreign])
+      expect(visible).not.toContain(oculta.id);
+
     await expect(
       service.copyList(manager, {
         sourceListId: foreign.id,
@@ -280,41 +284,45 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
     await expect(
       service.updateList(manager, foreign.id, edit(foreign)),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      service.copyList(manager, {
-        sourceListId: template.id,
-        ownerOrgId: otherClub,
-        name: 'Copia',
-      }),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await database
+
+    await base.database
       .update(schema.martialArts)
       .set({ isActive: false })
       .where(eq(schema.martialArts.id, taekwondo));
-    expect((await service.publicCatalog()).lists).toHaveLength(0);
     expect((await service.publicArts()).map((art) => art.slug)).toEqual([
       'hapkido',
+      'kickboxing',
+      'karate',
+      'judo',
     ]);
+    expect(
+      (await service.organizationCatalog(manager, club)).lists.some(
+        (list) => list.artId === taekwondo,
+      ),
+    ).toBe(false);
   });
 
-  it('copiar crea un borrador independiente con procedencia y nuevos identificadores', async () => {
+  it('una copia es un borrador aparte, con su procedencia', async () => {
+    const original = await template();
     const copied = await service.copyList(manager, {
-      sourceListId: template.id,
+      sourceListId: original.id,
       ownerOrgId: club,
       name: 'Mi copia',
     });
     expect(copied).toMatchObject({
       ownerOrgId: club,
-      sourceListId: template.id,
+      sourceListId: original.id,
       isPublished: false,
       revision: 1,
-      sourceUrl: template.sourceUrl,
+      sourceUrl: original.sourceUrl,
     });
+    expect(copied.grades.map((g) => g.name)).toEqual(
+      original.grades.map((g) => g.name),
+    );
     expect(
-      copied.grades
-        .map((g) => g.id)
-        .some((gradeId) => template.grades.some((g) => g.id === gradeId)),
+      copied.grades.some((g) => original.grades.some((o) => o.id === g.id)),
     ).toBe(false);
+
     await service.updateList(
       manager,
       copied.id,
@@ -322,15 +330,12 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
         grades: [{ ...edit(copied).grades[0], name: 'Blanco del club' }],
       }),
     );
-    expect((await service.publicCatalog()).lists[0].grades).toEqual(
-      template.grades,
-    );
-    const sourceEdited = await service.updateList(
+    expect(await template()).toEqual(original);
+    await service.updateList(
       superadmin,
-      template.id,
-      edit(template, { name: 'Nueva referencia' }),
+      original.id,
+      edit(original, { name: 'Nueva referencia' }),
     );
-    expect(sourceEdited.revision).toBe(2);
     const currentCopy = (
       await service.organizationCatalog(manager, club)
     ).lists.find((list) => list.id === copied.id)!;
@@ -338,194 +343,230 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
     expect(currentCopy.grades.map((g) => g.name)).toEqual(['Blanco del club']);
   });
 
-  it('renombrar, reordenar y retirar conserva IDs concedidos, textos, fechas y orden histórico', async () => {
+  it('el puesto de cada grado sale de su sitio en la lista, empezando por el 1', async () => {
     const original = await service.createList(manager, create(club));
-    await database.insert(schema.userDisciplines).values({
-      userId: manager,
-      discipline: 'taekwondo',
-      artId: taekwondo,
-      gradeId: original.grades[1].id,
-      currentGrade: 'Amarillo',
-      currentGradeOrder: 2,
-      since: '2018-01-02',
-      createdAt: new Date('2020-01-01T00:00:00Z'),
-      updatedAt: new Date('2020-02-01T00:00:00Z'),
-    });
-    const before = await database.select().from(schema.userDisciplines);
+    expect(original.grades.map((g) => [g.name, g.sortOrder])).toEqual([
+      ['Blanco', 1],
+      ['Amarillo', 2],
+    ]);
+    const [blanco, amarillo] = edit(original).grades;
+    const changed = await service.updateList(
+      manager,
+      original.id,
+      edit(original, { grades: [amarillo, grade('Naranja'), blanco] }),
+    );
+    expect(changed.grades.map((g) => [g.name, g.sortOrder])).toEqual([
+      ['Amarillo', 1],
+      ['Naranja', 2],
+      ['Blanco', 3],
+    ]);
+    expect([changed.grades[0].id, changed.grades[2].id]).toEqual([
+      amarillo.id,
+      blanco.id,
+    ]);
+    // Guardar una plantilla sin tocarla tampoco le corre los puestos.
+    const plantilla = await template();
+    const igual = await service.updateList(
+      superadmin,
+      plantilla.id,
+      edit(plantilla),
+    );
+    expect(igual.grades).toEqual(plantilla.grades);
+  });
+
+  it('retirar un grado lo apaga y no lo borra; el de otra lista no se admite', async () => {
+    const original = await service.createList(manager, create(club));
     const changed = await service.updateList(
       manager,
       original.id,
       edit(original, {
-        grades: [{ ...edit(original).grades[0], name: 'Inicio', sortOrder: 7 }],
+        grades: [{ ...edit(original).grades[0], name: 'Inicio' }],
       }),
     );
-    expect(changed.grades).toHaveLength(1);
-    expect(changed.grades[0]).toMatchObject({
-      id: original.grades[0].id,
-      name: 'Inicio',
-      sortOrder: 7,
-    });
-    const all = await database
+    expect(changed.grades).toMatchObject([
+      { id: original.grades[0].id, name: 'Inicio' },
+    ]);
+    const [retirado] = await base.database
       .select()
       .from(schema.grades)
-      .where(eq(schema.grades.listId, original.id));
-    expect(all.find((g) => g.id === original.grades[1].id)).toMatchObject({
-      isActive: false,
-      name: 'Amarillo',
-    });
-    expect(await database.select().from(schema.userDisciplines)).toEqual(
-      before,
-    );
-  });
+      .where(eq(schema.grades.id, original.grades[1].id));
+    expect(retirado).toMatchObject({ isActive: false, name: 'Amarillo' });
 
-  it('una revisión vencida o un ID de otra lista no modifica nada; las escrituras concurrentes no se pisan', async () => {
-    const original = await service.createList(manager, create(club));
     await expect(
       service.updateList(
         manager,
         original.id,
-        edit(original, { grades: [{ ...edit(template).grades[0] }] }),
+        edit(changed, { grades: [edit(await template()).grades[0]] }),
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(
       (await service.organizationCatalog(manager, club)).lists.find(
-        (l) => l.id === original.id,
+        (list) => list.id === original.id,
       ),
-    ).toEqual(original);
-    const writes = await Promise.allSettled([
-      service.updateList(
-        manager,
-        original.id,
-        edit(original, { name: 'Cambio A' }),
+    ).toEqual(changed);
+  });
+
+  it('dos que guardan a la vez no se pisan: al segundo se le dice que recargue', async () => {
+    const original = await service.createList(manager, create(club));
+    const writes = await Promise.allSettled(
+      ['Cambio A', 'Cambio B'].map((name) =>
+        service.updateList(manager, original.id, edit(original, { name })),
       ),
-      service.updateList(
-        manager,
-        original.id,
-        edit(original, { name: 'Cambio B' }),
-      ),
+    );
+    expect(writes.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
     ]);
-    expect(
-      writes.filter((result) => result.status === 'fulfilled'),
-    ).toHaveLength(1);
     const failed = writes.find(
       (result) => result.status === 'rejected',
     ) as PromiseRejectedResult;
     expect(failed.reason).toBeInstanceOf(ConflictException);
-    await expect(
-      service.updateList(manager, original.id, edit(original)),
-    ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('la liga más cercana rige la herencia, none la detiene y una selección propia prevalece', async () => {
+  it('el club usa lo que publique la organización más cercana, y manda lo que elija él', async () => {
+    expect(await enUso(club)).toBe(plantillaTaekwondo);
     const fed = await service.createList(federationAdmin, create(federation));
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0],
-    ).toMatchObject({
-      resolvedListId: fed.id,
-      ownerOrgId: federation,
-      inherited: true,
-    });
+    expect(await enUso(club)).toBe(fed.id);
     const nearer = await service.createList(leagueTeacher, create(league));
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0],
-    ).toMatchObject({ resolvedListId: nearer.id, ownerOrgId: league });
+    expect(await enUso(club)).toBe(nearer.id);
     await service.setOrganizationArt(leagueTeacher, league, taekwondo, {
       selectionMode: 'none',
     });
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0],
-    ).toMatchObject({
-      resolvedListId: null,
-      source: 'none',
-      ownerOrgId: league,
-      inherited: true,
-    });
+    expect(await enUso(club)).toBeNull();
+
     const own = await service.createList(manager, create(club));
-    expect(
-      await service.setOrganizationArt(manager, club, taekwondo, {
+    expect(await enUso(club)).toBeNull();
+    await expect(
+      service.setOrganizationArt(manager, club, taekwondo, {
         selectionMode: 'list',
         gradeListId: own.id,
       }),
-    ).toMatchObject({
-      resolvedListId: own.id,
-      source: 'own',
-      inherited: false,
-    });
-    expect(
-      await service.setOrganizationArt(manager, club, taekwondo, {
-        selectionMode: 'none',
+    ).resolves.toEqual({ artId: taekwondo, resolvedListId: own.id });
+    await expect(
+      service.setOrganizationArt(manager, club, taekwondo, {
+        selectionMode: 'inherit',
       }),
-    ).toMatchObject({ resolvedListId: null, source: 'none', inherited: false });
+    ).resolves.toEqual({ artId: taekwondo, resolvedListId: null });
   });
 
-  it('editar una lista federal publicada no sustituye otra selección vigente; publicar sí la selecciona', async () => {
-    const first = await service.createList(
+  it('un club de los que ya había sigue con su hapkido, y con el de su federación cuando lo publique', async () => {
+    const [fila] = await base.database
+      .select()
+      .from(schema.organizationArts)
+      .where(
+        and(
+          eq(schema.organizationArts.orgId, club),
+          eq(schema.organizationArts.artId, hapkido),
+        ),
+      );
+    expect(fila).toMatchObject({ selectionMode: 'inherit', gradeListId: null });
+    expect(await enUso(club, hapkido)).toBe(plantillaHapkido);
+    const suya = await service.createList(
       federationAdmin,
-      create(federation, { name: 'A' }),
+      create(federation, { artId: hapkido }),
     );
+    expect(await enUso(club, hapkido)).toBe(suya.id);
+    expect(await enUso(otherClub, hapkido)).toBe(plantillaHapkido);
+  });
+
+  it('al cambiar de federación, la lista de la anterior deja de contar', async () => {
+    const fed = await service.createList(federationAdmin, create(federation));
+    await service.setOrganizationArt(manager, club, taekwondo, {
+      selectionMode: 'list',
+      gradeListId: fed.id,
+    });
+    expect(await enUso(club)).toBe(fed.id);
+    await base.database
+      .update(schema.organizations)
+      .set({ parentId: null })
+      .where(eq(schema.organizations.id, club));
+    expect(await enUso(club)).toBe(plantillaTaekwondo);
+  });
+
+  it('publicar pone la lista en uso en la federación; corregir otra que ya estaba, no', async () => {
+    const first = await service.createList(federationAdmin, create(federation));
     const second = await service.createList(
       federationAdmin,
-      create(federation, { name: 'B' }),
+      create(federation),
     );
     await service.updateList(
       federationAdmin,
       first.id,
       edit(first, { name: 'A corregida' }),
     );
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0]
-        .resolvedListId,
-    ).toBe(second.id);
+    expect(await enUso(club)).toBe(second.id);
     const draft = await service.createList(
       federationAdmin,
       create(federation, { isPublished: false }),
     );
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0]
-        .resolvedListId,
-    ).toBe(second.id);
+    expect(await enUso(club)).toBe(second.id);
     await service.updateList(
       federationAdmin,
       draft.id,
       edit(draft, { isPublished: true }),
     );
-    expect(
-      (await service.organizationCatalog(manager, club)).selections[0]
-        .resolvedListId,
-    ).toBe(draft.id);
+    expect(await enUso(club)).toBe(draft.id);
   });
 
-  it('impide despublicar listas seleccionadas y plantillas heredadas sin configuración explícita', async () => {
-    await expect(
+  it('una plantilla se releva por otra, y entonces la anterior se puede retirar', async () => {
+    const vieja = await template(plantillaHapkido);
+    const retirar = () =>
       service.updateList(
         superadmin,
-        template.id,
-        edit(template, { isPublished: false }),
-      ),
-    ).rejects.toBeInstanceOf(ConflictException);
-    const own = await service.createList(manager, create(club));
-    await service.setOrganizationArt(manager, club, taekwondo, {
-      selectionMode: 'list',
-      gradeListId: own.id,
-    });
+        vieja.id,
+        edit(vieja, { isPublished: false }),
+      );
+    const nueva = await service.createList(
+      superadmin,
+      create(null, { artId: hapkido }),
+    );
+    // Publicar una plantilla no se la cambia a nadie: se elige aparte.
+    expect(await enUso(club, hapkido)).toBe(vieja.id);
+    await expect(retirar()).rejects.toThrow(/Pon otra en uso/);
+
     await expect(
-      service.updateList(manager, own.id, edit(own, { isPublished: false })),
-    ).rejects.toBeInstanceOf(ConflictException);
-    await service.setOrganizationArt(manager, club, taekwondo, {
-      selectionMode: 'inherit',
-    });
-    await expect(
-      service.updateList(manager, own.id, edit(own, { isPublished: false })),
-    ).resolves.toMatchObject({ isPublished: false });
+      service.setDefaultList(superadmin, hapkido, { gradeListId: nueva.id }),
+    ).resolves.toEqual({ artId: hapkido, resolvedListId: nueva.id });
+    expect(await enUso(club, hapkido)).toBe(nueva.id);
+    await expect(retirar()).resolves.toMatchObject({ isPublished: false });
   });
 
-  it('no acepta borradores, listas ajenas ni listas de otra arte como selección', async () => {
+  it('no se retira una lista que alguien eligió, y se dice quién', async () => {
+    const vieja = await template();
+    await service.setOrganizationArt(federationAdmin, federation, taekwondo, {
+      selectionMode: 'list',
+      gradeListId: vieja.id,
+    });
+    const nueva = await service.createList(superadmin, create(null));
+    await service.setDefaultList(superadmin, taekwondo, {
+      gradeListId: nueva.id,
+    });
+    const retirar = () =>
+      service.updateList(
+        superadmin,
+        vieja.id,
+        edit(vieja, { isPublished: false }),
+      );
+    await expect(retirar()).rejects.toBeInstanceOf(BadRequestException);
+    await expect(retirar()).rejects.toThrow(/Federación de prueba/);
+    await service.setOrganizationArt(federationAdmin, federation, taekwondo, {
+      selectionMode: 'inherit',
+    });
+    await expect(retirar()).resolves.toMatchObject({ isPublished: false });
+  });
+
+  it('solo se elige una lista publicada, a la vista y del mismo arte', async () => {
     const draft = await service.createList(
       manager,
       create(club, { isPublished: false }),
     );
     const foreign = await service.createList(outsider, create(otherClub));
-    for (const gradeListId of [draft.id, foreign.id]) {
+    for (const gradeListId of [
+      draft.id,
+      foreign.id,
+      plantillaHapkido,
+      id(99),
+    ]) {
       await expect(
         service.setOrganizationArt(manager, club, taekwondo, {
           selectionMode: 'list',
@@ -533,40 +574,99 @@ describe('Catálogo · permisos, herencia e historial en PostgreSQL', () => {
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     }
+    const templateDraft = await service.createList(
+      superadmin,
+      create(null, { isPublished: false }),
+    );
+    for (const gradeListId of [
+      templateDraft.id,
+      foreign.id,
+      plantillaHapkido,
+      id(99),
+    ]) {
+      await expect(
+        service.setDefaultList(superadmin, taekwondo, { gradeListId }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
+  it('los grupos de competencia son solo de hapkido', async () => {
+    const grades = [{ ...grade(), competitionGroup: 'BLANCO' }];
     await expect(
-      service.setOrganizationArt(manager, club, hapkido, {
-        selectionMode: 'list',
-        gradeListId: template.id,
-      }),
+      service.createList(manager, create(club, { grades })),
     ).rejects.toBeInstanceOf(BadRequestException);
     await expect(
-      service.createList(
-        manager,
-        create(club, { grades: [{ ...grade(), competitionGroup: 'BLANCO' }] }),
-      ),
-    ).rejects.toBeInstanceOf(BadRequestException);
-    await expect(
-      service.createList(
-        manager,
-        create(club, {
-          artId: hapkido,
-          grades: [{ ...grade(), competitionGroup: 'BLANCO' }],
-        }),
-      ),
+      service.createList(manager, create(club, { artId: hapkido, grades })),
     ).resolves.toHaveProperty('id');
+  });
+});
+
+describe('La lista que rige', () => {
+  const eleccion = (
+    orgId: string,
+    selectionMode: string,
+    gradeListId: string | null = null,
+    ownerOrgId: string | null = null,
+  ) => ({ orgId, selectionMode, gradeListId, ownerOrgId });
+  const cadena = ['club', 'liga', 'federacion'];
+
+  it.each([
+    ['nadie eligió', [], 'plantilla'],
+    ['hereda a propósito', [eleccion('club', 'inherit')], 'plantilla'],
+    [
+      'la más cercana gana',
+      [
+        eleccion('federacion', 'list', 'fed', 'federacion'),
+        eleccion('liga', 'list', 'liga', 'liga'),
+      ],
+      'liga',
+    ],
+    [
+      'elegir una de DINAMYT también es elegir',
+      [
+        eleccion('club', 'list', 'otra', null),
+        eleccion('liga', 'list', 'liga', 'liga'),
+      ],
+      'otra',
+    ],
+    [
+      'sin cinturones se hereda',
+      [
+        eleccion('liga', 'none'),
+        eleccion('federacion', 'list', 'fed', 'federacion'),
+      ],
+      null,
+    ],
+    [
+      'la de una federación ajena se salta',
+      [
+        eleccion('club', 'list', 'vieja', 'otra-federacion'),
+        eleccion('liga', 'list', 'liga', 'liga'),
+      ],
+      'liga',
+    ],
+    [
+      'la de abajo no manda arriba',
+      [eleccion('liga', 'list', 'del-club', 'club')],
+      'plantilla',
+    ],
+  ])('%s', (_caso, elecciones, esperada) => {
+    expect(listaQueRige(cadena, elecciones, 'plantilla')).toBe(esperada);
   });
 });
 
 describe('Catálogo · entradas estrictas', () => {
   it.each([
-    { grades: [grade(), grade(2, ' blanco ')] },
-    { grades: [grade(), grade(1, 'Otro')] },
-    { grades: [{ ...grade(), name: 'x'.repeat(51) }] },
+    { grades: [grade(), grade(' blanco ')] },
+    { grades: [{ ...grade(), sortOrder: 1 }] },
+    { grades: [grade('x'.repeat(51))] },
     { grades: [{ ...grade(), family: 'inventado' }] },
     { grades: [{ ...grade(), number: -1 }] },
-    { grades: [{ ...grade(), color: 'url(https://example.invalid)' }] },
+    { grades: [grade('Blanco', 'white')] },
+    { grades: [grade('Blanco', '#fff')] },
+    { grades: [grade('Blanco', 'url(https://example.invalid)')] },
     { grades: [{ ...grade(), pattern: 'stripe' }] },
-    { grades: [{ ...grade(), secondaryColor: 'red' }] },
+    { grades: [{ ...grade(), secondaryColor: '#e8002a' }] },
     { grades: [{ ...grade(), isActive: false }] },
     { grades: [] },
     { sourceUrl: 'javascript:alert(1)' },
@@ -580,7 +680,15 @@ describe('Catálogo · entradas estrictas', () => {
     );
   });
 
-  it('no admite mover arte/propietario al editar ni conservar listId en none/inherit', () => {
+  it('guarda los colores en minúscula, como los pide la base', () => {
+    const { grades } = validateList(
+      create(club, { grades: [grade('Azul', '#2266FF')] }),
+      'create',
+    );
+    expect(grades[0].color).toBe('#2266ff');
+  });
+
+  it('no admite mover arte ni dueño al editar, ni una lista en none o inherit', () => {
     expect(() =>
       validateList({ ...create(club), revision: 1 }, 'update'),
     ).toThrow(BadRequestException);

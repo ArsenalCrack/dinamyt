@@ -2958,68 +2958,72 @@ cuando la llave deja de valer, F8 sube lo que falte al final, como siempre.
 El catálogo vive en **ecosystem**, con la migración `0025_catalogo_multiarte`.
 Las fuentes y los límites de cada referencia están en
 [docs/multiarte/referencias.md](docs/multiarte/referencias.md). Una plantilla
-identifica a su asociación y edición; no implica que todos los clubes de esa
+identifica a su asociación y edición; no implica que todos los clubes de ese
 arte usen la misma progresión ni que estén afiliados a esa asociación.
 
 | Tabla | Qué guarda |
 |---|---|
-| `martial_arts` | Arte, orden y si Campeonatos tiene un motor disponible para ella |
-| `grade_lists` | Lista, dueño, procedencia, publicación y revisión |
-| `grades` | Nombre, orden, familia/número, colores y patrón de cada grado |
-| `organization_arts` | Una selección por organización y arte: lista explícita, herencia o sin cinturones |
-| `user_disciplines` | Arte/grado enlazados y copia del nombre y orden al registrarlo |
+| `martial_arts` | Arte, orden, su plantilla en uso (`default_list_id`) y si Campeonatos tiene un motor para él |
+| `grade_lists` | Lista, dueño (vacío: plantilla de DINAMYT), procedencia, publicación y revisión |
+| `grades` | Nombre, orden, familia/número, colores (`#rrggbb`) y patrón de cada grado |
+| `organization_arts` | Lo que eligió una organización en un arte: una lista, heredar o sin cinturones |
 
-**Tres niveles:** las plantillas de DINAMYT no tienen `owner_org_id`; una
-federación o liga publica su lista para quienes la heredan; un club puede
-conservar una copia propia. Copiar crea grados independientes: la referencia
-`source_list_id` cuenta de dónde salió, no sincroniza sus cambios.
+**Qué lista usa un club** se decide en un solo sitio, `lista-que-rige.ts`: la
+suya, si eligió; si no, la de la organización más cercana por encima (su liga,
+su federación); y si nadie eligió, la plantilla en uso de ese arte. «Sin
+cinturones» también es elegir. La lista de una federación a la que el club ya
+no pertenece deja de contar. Una federación desactivada sí sigue pasando la
+suya.
 
-En el portal, **`/admin` → Artes y cinturones** mantiene las plantillas.
-**`/mi-organizacion` → Artes y cinturones**, para gestores de federaciones y
-ligas, permite copiar, editar y publicar. Publicar pone esa lista **en uso**
-para su arte; «Usar esta lista» cambia a otra publicada o vuelve a la
-plantilla. Una selección explícita del club prevalece sobre la herencia.
-El servidor comprueba los permisos actuales en la base, no solo el rol que
-traía el pase al entrar.
+La migración conserva los once cinturones locales de los clubes GHA, con sus
+nombres, su orden y sus cinco grupos de competencia, y no los presenta como una
+norma universal de GHA. Los clubes que ya existían (`CLUB` y `ACADEMY`) quedan
+en hapkido **heredando**: usan esa lista, y la de su federación el día que la
+publique, sin tocar nada.
 
-Guardar exige la `revision` leída: un **409** indica que otra persona cambió
-la lista y hay que volver a cargarla antes de guardar. También da 409 devolver
-a borrador una lista que alguna organización usa o hereda. El arte y el dueño
-se fijan al crear: al editar, la API rechaza con un **400** cualquier campo de
-más, así que quien la llame manda solo lo editable.
+**Dónde se mantiene:** las plantillas, en `/admin` → Artes y cinturones; las de
+una federación o liga, en `/mi-organizacion` → Artes y cinturones. Copiar crea
+grados independientes: `source_list_id` cuenta de dónde salió la copia, no
+sincroniza sus cambios.
 
-Retirar un grado lo marca inactivo; no se borra una llave que todavía puede
-señalar un alumno.
-Editar o reordenar listas **nunca reescribe** `current_grade` ni
-`current_grade_order`. `since` sigue siendo desde cuándo entrena, no la fecha
-en que obtuvo el cinturón.
+- Publicar una lista en una federación o liga la pone **en uso**. Corregir otra
+  que ya estaba publicada, no.
+- Publicar una **plantilla** no releva a la que está en uso. Para sacar una
+  edición nueva: copiarla, corregir la copia, publicarla, «Usar esta lista» y,
+  entonces sí, volver la vieja a borrador.
+- Retirar un grado lo marca inactivo; no se borra una llave que otro puede
+  estar señalando.
 
-La migración conserva los once cinturones locales de los clubes GHA actuales,
-sus nombres, orden y cinco grupos de competencia, y deja en hapkido con esa
-lista a los clubes que ya existían (`CLUB` y `ACADEMY`). No la presenta como
-una norma universal de GHA. Solo enlaza coincidencias exactas de hapkido: los
-valores desconocidos permanecen con su texto y sin grado del catálogo,
-pendientes de revisión. No se deduplican registros antiguos.
+**Permisos, los de siempre:** en una organización, quien ya la gestiona en el
+portal (`exigirGestorDe`: sus gestores y los `admin` de las dos que tiene por
+encima); en las plantillas, el super admin. Vale lo que diga el pase hasta que
+caduca, como en el resto de la API.
+
+**Los rechazos:** un **409** es siempre lo mismo, otra persona guardó la lista
+mientras se editaba (`revision`), y se arregla recargando. Lo demás es un
+**400** que dice qué hacer: volver a borrador una lista en uso (nombra dónde),
+elegir una sin publicar o de otro arte, o mandar campos de más. El arte y el
+dueño se fijan al crear.
+
+**La ficha del alumno no cambia todavía.** El perfil, el carnet y Membresías
+siguen con los once cinturones hasta la fase 2 de `PLAN-MULTIARTE.md`.
+`PUT /users/:id/disciplines` responde 400 a lo que antes era un 500 (texto que
+no cabe, caracteres de control, un 30 de febrero) y solo avisa a Membresías del
+cinturón de hapkido: allí cabe uno por persona. `since` es desde cuándo
+entrena, no cuándo obtuvo el cinturón.
 
 **Eliminar una organización** se lleva su selección de artes. Si tiene listas
 propias o historial (invitaciones, solicitudes o avisos), responde 400: lo que
 toca es desactivarla.
 
-**Transición a Membresías:** sus pantallas y el perfil todavía usan la lista
-anterior hasta la fase 2 de `PLAN-MULTIARTE.md`. El endpoint de disciplinas
-acepta ese formato: actualiza las referencias al cambiar el grado, conserva
-la instantánea al corregir solamente «entrena desde» y no convierte colores
-de otras artes. El aviso `belt` de `/sync/persona` solo sale para hapkido,
-porque el espejo todavía tiene un cinturón por persona. La reconciliación
-también enlaza únicamente coincidencias de la lista local.
+**La portada** lleva las cinco artes escritas en su HTML (`lib/artes.ts`), para
+los buscadores y por si la API no responde, y al abrirse las cambia por las de
+**`GET /catalog/arts`**, la única ruta del catálogo sin sesión. Tener una
+plantilla no activa un reglamento: solo hapkido tiene
+`competition_enabled = true`, y al estrenar otro motor se cambia ese dato, no
+la portada.
 
-La portada lee **`GET /catalog/arts`**, sin sesión: solo las artes. `GET
-/catalog` trae además las plantillas con sus grados. Tener una plantilla no
-activa un reglamento: únicamente hapkido tiene `competition_enabled = true`.
-Al desarrollar otro motor se actualiza ese dato; no hay que reescribir la
-portada. Si el catálogo no responde, el resto de la página sigue disponible.
-
-Antes de desplegar: respaldo (§1.5), compilación y migración **antes** de
+Antes de desplegar: respaldo (§2.5), compilación y migración **antes** de
 reiniciar (§1.2). El ensayo aislado de la migración, con datos sintéticos, es:
 
 ```bash

@@ -16,12 +16,7 @@ import { CatalogService } from './catalog.service';
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
 
-  @Get()
-  publicCatalog() {
-    return this.catalog.publicCatalog();
-  }
-
-  /** Para la portada: solo las artes, sin las listas (0,7 KB y no 24). */
+  /** La única pública: la portada nombra las artes, sin sus listas. */
   @Get('arts')
   publicArts() {
     return this.catalog.publicArts();
@@ -30,7 +25,7 @@ export class CatalogController {
   @Get('admin')
   @UseGuards(EcosystemJwtGuard)
   adminCatalog(@CurrentUser() user: JwtPayload) {
-    return this.catalog.adminCatalog(user.sub);
+    return this.catalog.adminCatalog(user);
   }
 
   @Get('organizations/:orgId')
@@ -39,19 +34,19 @@ export class CatalogController {
     @CurrentUser() user: JwtPayload,
     @Param('orgId') orgId: string,
   ) {
-    return this.catalog.organizationCatalog(user.sub, orgId);
+    return this.catalog.organizationCatalog(user, orgId);
   }
 
   @Post('lists')
   @UseGuards(EcosystemJwtGuard)
   createList(@CurrentUser() user: JwtPayload, @Body() body: unknown) {
-    return this.catalog.createList(user.sub, body);
+    return this.catalog.createList(user, body);
   }
 
   @Post('lists/copy')
   @UseGuards(EcosystemJwtGuard)
   copyList(@CurrentUser() user: JwtPayload, @Body() body: unknown) {
-    return this.catalog.copyList(user.sub, body);
+    return this.catalog.copyList(user, body);
   }
 
   @Put('lists/:id')
@@ -61,7 +56,17 @@ export class CatalogController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    return this.catalog.updateList(user.sub, id, body);
+    return this.catalog.updateList(user, id, body);
+  }
+
+  @Put('arts/:artId/default-list')
+  @UseGuards(EcosystemJwtGuard)
+  setDefaultList(
+    @CurrentUser() user: JwtPayload,
+    @Param('artId') artId: string,
+    @Body() body: unknown,
+  ) {
+    return this.catalog.setDefaultList(user, artId, body);
   }
 
   @Put('organizations/:orgId/arts/:artId')
@@ -72,6 +77,6 @@ export class CatalogController {
     @Param('artId') artId: string,
     @Body() body: unknown,
   ) {
-    return this.catalog.setOrganizationArt(user.sub, orgId, artId, body);
+    return this.catalog.setOrganizationArt(user, orgId, artId, body);
   }
 }

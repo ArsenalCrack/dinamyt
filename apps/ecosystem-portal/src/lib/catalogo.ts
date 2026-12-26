@@ -10,41 +10,45 @@ export interface ArteCatalogo {
   id: string;
   slug: string;
   name: string;
-  competitionEnabled: boolean;
-  isActive: boolean;
-  sortOrder: number;
 }
 
 export interface GradoCatalogo {
   id: string;
-  sortOrder: number;
   name: string;
   family: FamiliaGrado;
   number: number | null;
+  /** Siempre `#rrggbb`: es lo único que admite el servidor. */
   color: string;
   secondaryColor: string | null;
   pattern: PatronCinturon;
   competitionGroup: GrupoCompetencia | null;
-  isActive: boolean;
 }
 
-export interface ListaGrados {
-  id: string;
-  artId: string;
-  ownerOrgId: string | null;
-  sourceListId: string | null;
+/** Los textos de una lista, que quien la mantiene puede cambiar. */
+interface FichaLista {
   name: string;
   sourceLabel: string | null;
   sourceUrl: string | null;
   sourceEdition: string | null;
   sourceScope: string | null;
   sourceNotes: string | null;
+}
+
+export interface ListaGrados extends FichaLista {
+  id: string;
+  artId: string;
+  /** `null` si es una plantilla de DINAMYT. */
+  ownerOrgId: string | null;
   isPublished: boolean;
   revision: number;
+  /** Del inicial al más alto. */
   grades: GradoCatalogo[];
 }
 
-/** Qué lista vale en una organización para un arte: la que heredan sus clubes. */
+/**
+ * Qué lista está en uso en un arte: en una organización, la que heredan sus
+ * clubes; en las plantillas, la de quien no ha elegido otra.
+ */
 export interface SeleccionArte {
   artId: string;
   resolvedListId: string | null;
@@ -53,19 +57,13 @@ export interface SeleccionArte {
 export interface CatalogoGradosDatos {
   arts: ArteCatalogo[];
   lists: ListaGrados[];
-  /** Solo al mirar una organización; las plantillas no son de ninguna. */
-  selections?: SeleccionArte[];
+  selections: SeleccionArte[];
 }
 
-export interface CambiosListaGrados {
-  name: string;
-  sourceLabel: string | null;
-  sourceUrl: string | null;
-  sourceEdition: string | null;
-  sourceScope: string | null;
-  sourceNotes: string | null;
+/** Lo que se guarda. El puesto de cada grado es su sitio en `grades`. */
+export interface CambiosListaGrados extends FichaLista {
   isPublished: boolean;
-  grades: (Omit<GradoCatalogo, 'id' | 'isActive'> & { id?: string })[];
+  grades: (Omit<GradoCatalogo, 'id'> & { id?: string })[];
 }
 
 /** El arte y el dueño se fijan al crear la lista: al editarla, la API los rechaza. */
@@ -74,7 +72,8 @@ export interface NuevaListaGrados extends CambiosListaGrados {
   ownerOrgId: string | null;
 }
 
-export async function cargarCatalogoGestion(orgId?: string): Promise<CatalogoGradosDatos> {
+/** Sin organización, las plantillas de DINAMYT. */
+export async function cargarCatalogoGestion(orgId: string | null): Promise<CatalogoGradosDatos> {
   const ruta = orgId ? `/catalog/organizations/${encodeURIComponent(orgId)}` : '/catalog/admin';
   return (await api.get<CatalogoGradosDatos>(ruta)).data;
 }
@@ -88,7 +87,9 @@ export async function guardarListaGrados(
   revision: number,
   datos: CambiosListaGrados,
 ): Promise<ListaGrados> {
-  return (await api.put<ListaGrados>(`/catalog/lists/${encodeURIComponent(id)}`, { ...datos, revision })).data;
+  return (
+    await api.put<ListaGrados>(`/catalog/lists/${encodeURIComponent(id)}`, { ...datos, revision })
+  ).data;
 }
 
 export async function copiarListaGrados(
@@ -96,10 +97,20 @@ export async function copiarListaGrados(
   ownerOrgId: string | null,
   name: string,
 ): Promise<ListaGrados> {
-  return (await api.post<ListaGrados>('/catalog/lists/copy', { sourceListId, ownerOrgId, name })).data;
+  return (await api.post<ListaGrados>('/catalog/lists/copy', { sourceListId, ownerOrgId, name }))
+    .data;
 }
 
-export async function usarListaGrados(orgId: string, lista: ListaGrados): Promise<SeleccionArte> {
-  const ruta = `/catalog/organizations/${encodeURIComponent(orgId)}/arts/${encodeURIComponent(lista.artId)}`;
-  return (await api.put<SeleccionArte>(ruta, { selectionMode: 'list', gradeListId: lista.id })).data;
+export async function usarListaGrados(
+  orgId: string | null,
+  lista: ListaGrados,
+): Promise<SeleccionArte> {
+  const arte = encodeURIComponent(lista.artId);
+  if (!orgId) {
+    const ruta = `/catalog/arts/${arte}/default-list`;
+    return (await api.put<SeleccionArte>(ruta, { gradeListId: lista.id })).data;
+  }
+  const ruta = `/catalog/organizations/${encodeURIComponent(orgId)}/arts/${arte}`;
+  return (await api.put<SeleccionArte>(ruta, { selectionMode: 'list', gradeListId: lista.id }))
+    .data;
 }
