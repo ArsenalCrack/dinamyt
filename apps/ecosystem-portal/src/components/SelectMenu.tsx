@@ -33,6 +33,8 @@ export interface OpcionSelect {
  * End), porque un menú que solo obedece al ratón deja fuera a quien no lo usa.
  */
 export function SelectMenu({
+  id,
+  name,
   valor,
   onChange,
   opciones,
@@ -42,6 +44,9 @@ export function SelectMenu({
   style,
   botonStyle,
 }: {
+  /** Permite unir una etiqueta visible al botón que controla el selector. */
+  id?: string;
+  name?: string;
   valor: string;
   onChange: (valor: string) => void;
   opciones: OpcionSelect[];
@@ -198,6 +203,8 @@ export function SelectMenu({
       onKeyDown={disabled ? undefined : alTeclear}
     >
       <button
+        id={id}
+        name={name}
         ref={botonRef}
         type="button"
         className="selectmenu-btn"

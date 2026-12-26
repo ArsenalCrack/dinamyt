@@ -3,6 +3,8 @@ import {
   pgSchema,
   index,
   uniqueIndex,
+  check,
+  foreignKey,
   uuid,
   varchar,
   text,
@@ -12,6 +14,7 @@ import {
   decimal,
   date,
   jsonb,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
 // ── Schema de PostgreSQL ───────────────────────────────────────────────────
@@ -554,21 +557,157 @@ export const userGuardians = eco.table('user_guardians', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 });
 
+// ── Catálogo multiarte: arte, procedencia de la lista y grados ───────────────
+export const martialArts = eco.table(
+  'martial_arts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    slug: varchar('slug', { length: 80 }).notNull().unique(),
+    name: varchar('name', { length: 100 }).notNull(),
+    // Tener una lista de grados no significa que el motor de torneo exista.
+    competitionEnabled: boolean('competition_enabled').notNull().default(false),
+    isActive: boolean('is_active').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [check('ck_martial_arts_order', sql`${t.sortOrder} >= 0`)],
+);
+
+export const gradeLists = eco.table(
+  'grade_lists',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    artId: uuid('art_id')
+      .notNull()
+      .references(() => martialArts.id),
+    // NULL: plantilla publicada por DINAMYT; una organización puede copiarla.
+    ownerOrgId: uuid('owner_org_id').references(() => organizations.id),
+    sourceListId: uuid('source_list_id').references(
+      (): AnyPgColumn => gradeLists.id,
+    ),
+    name: varchar('name', { length: 200 }).notNull(),
+    sourceLabel: varchar('source_label', { length: 200 }),
+    sourceUrl: text('source_url'),
+    sourceEdition: varchar('source_edition', { length: 100 }),
+    sourceScope: varchar('source_scope', { length: 200 }),
+    sourceNotes: text('source_notes'),
+    isPublished: boolean('is_published').notNull().default(false),
+    revision: integer('revision').notNull().default(1),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index('ix_grade_lists_art').on(t.artId),
+    index('ix_grade_lists_owner').on(t.ownerOrgId),
+    index('ix_grade_lists_source').on(t.sourceListId),
+    uniqueIndex('uq_grade_lists_id_art').on(t.id, t.artId),
+    check('ck_grade_lists_revision', sql`${t.revision} > 0`),
+    check(
+      'ck_grade_lists_source_not_self',
+      sql`${t.sourceListId} IS NULL OR ${t.sourceListId} <> ${t.id}`,
+    ),
+  ],
+);
+
+export const grades = eco.table(
+  'grades',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    listId: uuid('list_id')
+      .notNull()
+      .references(() => gradeLists.id),
+    sortOrder: integer('sort_order').notNull(),
+    // Mismo límite que el snapshot histórico user_disciplines.current_grade.
+    name: varchar('name', { length: 50 }).notNull(),
+    family: varchar('family', { length: 20 }).notNull(),
+    number: integer('number'),
+    color: varchar('color', { length: 20 }).notNull(),
+    secondaryColor: varchar('secondary_color', { length: 20 }),
+    pattern: varchar('pattern', { length: 20 }).notNull().default('solid'),
+    competitionGroup: varchar('competition_group', { length: 30 }),
+    // Retirar no borra el grado: los alumnos conservan la FK y su snapshot.
+    isActive: boolean('is_active').notNull().default(true),
+  },
+  (t) => [
+    index('ix_grades_list_order').on(t.listId, t.sortOrder),
+    check('ck_grades_order', sql`${t.sortOrder} >= 0`),
+    check('ck_grades_number', sql`${t.number} IS NULL OR ${t.number} > 0`),
+    check(
+      'ck_grades_pattern',
+      sql`${t.pattern} IN ('solid', 'stripe', 'tip', 'bicolor', 'bands')`,
+    ),
+  ],
+);
+
+export const organizationArts = eco.table(
+  'organization_arts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    // CASCADE: es configuración de la organización y se elimina con ella.
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    artId: uuid('art_id')
+      .notNull()
+      .references(() => martialArts.id),
+    selectionMode: varchar('selection_mode', { length: 10 })
+      .notNull()
+      .default('inherit'),
+    gradeListId: uuid('grade_list_id').references(() => gradeLists.id),
+  },
+  (t) => [
+    uniqueIndex('uq_organization_arts_org_art').on(t.orgId, t.artId),
+    index('ix_organization_arts_art').on(t.artId),
+    index('ix_organization_arts_list').on(t.gradeListId),
+    foreignKey({
+      name: 'fk_organization_arts_list_art',
+      columns: [t.gradeListId, t.artId],
+      foreignColumns: [gradeLists.id, gradeLists.artId],
+    }),
+    check(
+      'ck_organization_arts_selection',
+      sql`(${t.selectionMode} = 'list' AND ${t.gradeListId} IS NOT NULL) OR (${t.selectionMode} IN ('inherit', 'none') AND ${t.gradeListId} IS NULL)`,
+    ),
+  ],
+);
+
 // ── Tabla: user_disciplines (grado/cinturón por disciplina) ──────────────────
-// Atributo de la persona (Campeonatos también lo usa para categorizar). Las
-// promociones las hace el maestro del club. Una disciplina por ahora en la UI,
-// pero el modelo ya soporta varias.
-export const userDisciplines = eco.table('user_disciplines', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id),
-  discipline: varchar('discipline', { length: 80 }).notNull(),
-  currentGrade: varchar('current_grade', { length: 50 }),
-  since: date('since'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
-});
+// No se deduplican inscripciones históricas al incorporar el catálogo.
+export const userDisciplines = eco.table(
+  'user_disciplines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    discipline: varchar('discipline', { length: 80 }).notNull(),
+    artId: uuid('art_id').references(() => martialArts.id),
+    gradeId: uuid('grade_id').references(() => grades.id),
+    // Snapshot: editar/reordenar una lista no cambia un grado ya concedido.
+    currentGrade: varchar('current_grade', { length: 50 }),
+    currentGradeOrder: integer('current_grade_order'),
+    // Desde cuándo entrena; NO es la fecha de promoción.
+    since: date('since'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  },
+  (t) => [
+    index('ix_user_disciplines_user_art').on(t.userId, t.artId),
+    index('ix_user_disciplines_art').on(t.artId),
+    index('ix_user_disciplines_grade').on(t.gradeId),
+    check(
+      'ck_user_disciplines_grade_art',
+      sql`${t.gradeId} IS NULL OR ${t.artId} IS NOT NULL`,
+    ),
+    check(
+      'ck_user_disciplines_grade_order',
+      sql`${t.currentGradeOrder} IS NULL OR ${t.currentGradeOrder} >= 0`,
+    ),
+  ],
+);
 
 // ── Tabla: subscription_plans ──────────────────────────────────────────────
 export const subscriptionPlans = eco.table('subscription_plans', {

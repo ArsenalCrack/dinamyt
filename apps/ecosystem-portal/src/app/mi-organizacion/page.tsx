@@ -53,6 +53,7 @@ import { Ampliable } from '@/components/VisorImagen';
 import { useI18n } from '@/lib/i18n';
 import { Cargando } from '@/components/Cargando';
 import { Icono } from '@/components/Icono';
+import { CatalogoGrados } from '@/components/CatalogoGrados';
 
 const TIPO: Record<string, string> = {
   FEDERATION: 'Federación',
@@ -754,6 +755,10 @@ export default function MiOrganizacionPage() {
             </div>
           )}
         </section>
+      )}
+
+      {federacionActiva && (
+        <CatalogoGrados key={federacionActiva.id} orgId={federacionActiva.id} />
       )}
 
       {/* ── Entrada al club: el código y las invitaciones ──────────────────

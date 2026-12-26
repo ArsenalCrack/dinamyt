@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ACADEMY_EN_EL_PORTAL } from '@/lib/apps';
-import { ARTES, enLista } from '@/lib/artes';
+import { enLista } from '@/lib/artes';
+import { ArtesCatalogo, useArtesCatalogo } from '@/components/ArtesCatalogo';
 import { CORREO_ADMIN } from '@/lib/contacto';
 import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { BarraPublica } from '@/components/BarraPublica';
@@ -60,14 +61,14 @@ interface CampeonatoVivo {
  * Desde el 31 de octubre de 2026 la portada habla de artes marciales y no
  * solo de hapkido. La frase de entrada dice «artes marciales» y no nombra
  * ninguna: si nombrara tres, prometería campeonatos de las tres, y habría que
- * reescribirla con cada arte nueva. Las artes salen de `lib/artes.ts`:
+ * reescribirla con cada arte nueva. `lib/artes.ts` lee el catálogo público:
  *
  *   · **La fila «Para tu arte»** las enseña todas, porque lo que la portada
  *     promete de Membresías (cobrar, pasar lista, avisar) le sirve a
  *     cualquier club.
  *   · **La nota de la pestaña de Campeonatos** dice con cuáles hay reglamento
  *     de competencia (hoy, solo hapkido: `seeds/seed_categorias.py` en
- *     `dinamyt-combat`). Al estrenar otro, se marca en la lista y la nota
+ *     `dinamyt-combat`). Al estrenar otro, se marca en el catálogo y la nota
  *     cambia sola.
  *
  * Los cinturones de Membresías siguen siendo los 11 de hapkido. La portada no
@@ -104,7 +105,7 @@ export default function HomePage() {
   }, []);
 
   return (
-    <main className="min-h-screen">
+    <ArtesCatalogo><main className="min-h-screen">
       {/* ── Barra superior ─────────────────────────────────────────────── */}
       {/* El fondo, el desenfoque y el borde los pone `.barra-superior`
           (`packages/shared/estilos.css`). Estaban escritos aquí en línea con
@@ -232,7 +233,7 @@ export default function HomePage() {
 
       {/* El pie ya no vive aquí: es el mismo del layout, en todas las
           pantallas (`components/PieDePagina.tsx`). */}
-    </main>
+    </main></ArtesCatalogo>
   );
 }
 
@@ -502,6 +503,7 @@ const ROLES: ClaveTexto[] = [
 
 function ArtesYRoles() {
   const { t } = useI18n();
+  const artes = useArtesCatalogo();
   return (
     <section
       className="border-y py-8"
@@ -510,11 +512,11 @@ function ArtesYRoles() {
       <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 sm:px-6">
         {/* `translate="no"`: los nombres de las artes se dicen igual en los dos
             idiomas, y el traductor del navegador los cambiaba (002, nº 14). */}
-        <FilaDeInsignias
+        {artes.length > 0 && <FilaDeInsignias
           titulo={t('portada.paraTuArte')}
-          textos={ARTES.map((a) => a.nombre)}
+          textos={artes.map((a) => a.name)}
           sinTraducir
-        />
+        />}
         <FilaDeInsignias titulo={t('portada.cadaQuien')} textos={ROLES.map((rol) => t(rol))} />
       </div>
     </section>
@@ -549,7 +551,9 @@ function FilaDeInsignias({
 /** «Reglamentos de competencia: hapkido.», armada con `lib/artes.ts`. */
 function NotaDeReglamentos() {
   const { t, idioma } = useI18n();
-  const conReglamento = ARTES.filter((a) => a.campeonatos).map((a) => a.nombre);
+  const artes = useArtesCatalogo();
+  const conReglamento = artes.filter((a) => a.competitionEnabled).map((a) => a.name);
+  if (conReglamento.length === 0) return null;
   return (
     <>
       {t('apps.camp.reglamentos')} <span translate="no">{enLista(conReglamento, idioma)}</span>.

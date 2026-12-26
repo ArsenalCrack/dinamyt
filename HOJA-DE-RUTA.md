@@ -16,12 +16,13 @@
 
 ## Dónde estamos
 
-*(15 de octubre de 2026, comprobado por SSH y `curl`. El 31 de octubre, por
-SSH: los mismos tres commits en la VPS y los seis servicios activos.)*
+*(26 de diciembre de 2026: las tres versiones, los seis servicios activos y el
+respaldo de esa madrugada, comprobados por SSH. Las demás configuraciones de
+esta tabla conservan su comprobación del 15 de octubre.)*
 
 | Pieza | Estado |
 |---|---|
-| Portal + identidad | En la VPS con `daf35c4` (15 oct): la política completa, «Borrar mi cuenta» (la ruta `users/me/borrado` responde), la línea de IA, la clave de cifrado puesta (las 6 notas médicas, cifradas), `POST /sync/baja` y los arreglos de la auditoría antislop 001. **En `main` va `933519b` (31 oct), sin desplegar**: el diseño del portal (auditorías 001–003, revisado con thermos) y la portada multiarte. Es solo el portal: ni API ni migraciones (`OPERAR.md` §2.3) |
+| Portal + identidad | En la VPS con `6efef3f` (31 oct), igual que `main`: el diseño del portal y la portada multiarte, comprobados en la página pública el 15 nov. La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct. **Sin fusionar ni desplegar:** el catálogo de artes y cinturones, en la rama `codex/catalogo-multiarte` (tarea 1), que lleva API y migración |
 | Campeonatos | En la VPS con `8af4e64` (15 oct): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y los estilos compartidos al día |
 | Membresías | En la VPS con `23e9bc6` (15 oct): eliminar a alguien del club, la baja de cuentas, la línea de IA en el pie y los estilos compartidos al día |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
@@ -57,8 +58,8 @@ SSH: los mismos tres commits en la VPS y los seis servicios activos.)*
 **Por qué este orden.** El 0 va delante porque es lo único de la lista que
 puede acabar en un reclamo ante la SIC: lo que la política promete tiene que
 sostenerlo el código, y lo que falta ahí es tuyo (0.1). El 1 es la prioridad
-que pusiste el 31 de octubre: lo frenan tus respuestas, no el servidor, así que
-avanza a la vez que lo de abajo. Del 2 al 4 cuestan minutos y cierran riesgos que ya
+que pusiste el 31 de octubre: el catálogo ya está escrito y probado, y le falta
+revisarse y desplegarse. Del 2 al 4 cuestan minutos y cierran riesgos que ya
 existen hoy. El 5 y el 6 son seguridad de lo que está en producción todos los
 días. La arquitectura del evento ya está entera en código —el candado de sede y
 la publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano
@@ -240,13 +241,16 @@ hapkido. El plan entero (las fases, lo que hoy es solo de hapkido pieza por
 pieza, la recomendación para los cinturones y las preguntas que faltan) vive en
 **`PLAN-MULTIARTE.md`**, un archivo de trabajo como `auditoria/ESTADO.md`.
 
-1. **La portada**: en `main` desde el 31 oct; sale en dinamyt.org al
-   desplegar el portal (`OPERAR.md` §2.3). Las artes que nombra, y cuáles
-   tienen reglamento, salen de `apps/ecosystem-portal/src/lib/artes.ts`.
-2. **El catálogo** de artes y listas de cinturones, en el ecosistema.
-3. **Membresías**: el club elige sus artes y sus cinturones.
-4. **Campeonatos**: el campeonato elige arte, reglamento y modalidades.
-5. **Academy** lee el mismo catálogo antes de encenderse (tarea 7).
+Las fuentes oficiales, plantillas iniciales y versiones de los reglamentos
+están en [docs/multiarte/referencias.md](docs/multiarte/referencias.md),
+investigadas por encargo del dueño el 15 nov. Se empieza por taekwondo WT;
+un plan de pago cubre todas las artes del club.
+
+1. **El catálogo** de artes y listas de cinturones, en el ecosistema: escrito y
+   probado en local; falta `/thermos`, fusionarlo y desplegarlo.
+2. **Membresías**: el club elige sus artes y sus cinturones.
+3. **Campeonatos**: el campeonato elige arte, reglamento y modalidades.
+4. **Academy** lee el mismo catálogo antes de encenderse (tarea 7).
 
 **Hecho cuando:** un club de taekwondo usa Membresías y Campeonatos con sus
 cinturones y su reglamento, y uno de hapkido no nota la diferencia. Entonces se

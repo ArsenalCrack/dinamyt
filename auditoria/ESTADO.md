@@ -9,12 +9,7 @@
 
 ## Siguiente paso
 
-**Desplegar el portal** (`OPERAR.md` §2.3). El portal y los estilos
-compartidos pasaron thermos el 31 oct y están en `main`, junto con la portada
-multiarte (`PLAN-MULTIARTE.md`); lo que thermos dejó para después está en la
-hoja de ruta, §0.6.
-
-Después, **Membresías** (auditar con las tres skills en `dinamyt-membresias`,
+**Membresías** (auditar con las tres skills en `dinamyt-membresias`,
 sobre sus 36 capturas; corregir en una rama; repartir ahí los estilos
 compartidos nuevos). Luego Campeonatos (bloquea el zoom: 002, «Visto de
 paso»; y es la única web que sigue usando el globo flotante `.pubctl`) y
@@ -85,7 +80,7 @@ en su inspector esas reglas van con `--allow`. Tampoco se toman de
 | Pieza | Capturas antes | antislop | Guías | Diseño | Correcciones | thermos | Capturas después | Desplegado |
 |---|---|---|---|---|---|---|---|---|
 | Estilos compartidos (`packages/shared/estilos.css`, las cuatro webs) | ✓ (son las de las webs) | (dentro de la 001) | ✓ 002 | ✓ 003 | ✓ en `main`; **falta repartirlos** a Membresías y Campeonatos, en la pasada de cada una (hasta entonces `repartir-estilos.ps1 -Comprobar` las marca DESFASADO, y es a propósito) | ✓ 31 oct | — | — |
-| Portal | ✓ 80 | ✓ 001 | ✓ 002 | ✓ 003 | ✓ todo: 001 nº 11–17, 002 nº 1–15, 003 nº 1–20 (en `main`) | ✓ 31 oct (lo de después: hoja de ruta §0.6) | ✓ 88, comparadas | — |
+| Portal | ✓ 80 | ✓ 001 | ✓ 002 | ✓ 003 | ✓ todo: 001 nº 11–17, 002 nº 1–15, 003 nº 1–20 (en `main`) | ✓ 31 oct (lo de después: hoja de ruta §0.6) | ✓ 88, comparadas | ✓ comprobado 15 nov: portada pública en `6efef3f`, build del 31 oct |
 | Membresías | ✓ 36 | — | — | — | — | — | — | — |
 | Campeonatos | ◐ 76 (falta el tatami en combate) | — | — | — | — | — | — | — |
 | Academy (sin montar en la VPS) | ◐ 48 (faltan las tres de detalle) | — | — | — | — | — | — | no aplica |

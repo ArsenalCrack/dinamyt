@@ -71,6 +71,7 @@ import { fechaCivil, haceCuanto, instante } from '@/lib/fechas';
 import { Cargando } from '@/components/Cargando';
 import { Icono } from '@/components/Icono';
 import { MensajeVivo } from '@/components/MensajeVivo';
+import { CatalogoGrados } from '@/components/CatalogoGrados';
 import {
   LIM,
   PROPS_CORREO,
@@ -437,6 +438,7 @@ export default function AdminEcosistemaPage() {
 
       {/* ── CUENTAS BLOQUEADAS por intentos fallidos ────────────────────── */}
       <CuentasBloqueadas ocupado={ocupado} />
+      <CatalogoGrados />
 
       {/* ── El reparto del ancho ──
           Antes eran dos columnas iguales, y la de la derecha —miembros y

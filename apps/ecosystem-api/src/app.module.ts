@@ -10,6 +10,7 @@ import { SubscriptionsModule } from './modules/subscriptions/subscriptions.modul
 import { SyncModule } from './modules/sync/sync.module';
 import { PushModule } from './modules/push/push.module';
 import { SupresionModule } from './modules/supresion/supresion.module';
+import { CatalogModule } from './modules/catalog/catalog.module';
 
 @Module({
   imports: [
@@ -26,6 +27,7 @@ import { SupresionModule } from './modules/supresion/supresion.module';
     SyncModule,
     PushModule,
     SupresionModule,
+    CatalogModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

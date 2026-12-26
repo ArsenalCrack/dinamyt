@@ -525,10 +525,23 @@ export async function reconciliar(tx, opts = {}) {
         SELECT id, current_grade FROM ecosystem.user_disciplines
          WHERE user_id = ${sub} AND lower(discipline) = ${DISCIPLINA_POR_DEFECTO}
          LIMIT 1`;
+      // Misma compatibilidad que UsersService: la referencia solo se añade
+      // para una coincidencia exacta en la lista local. El texto desconocido
+      // se conserva sin atribuirle un orden o un grado de otra asociación.
+      const [catalogo] = !yaTiene?.current_grade ? await tx`
+        SELECT a.id AS art_id, g.id AS grade_id, g.sort_order
+          FROM ecosystem.martial_arts a
+          LEFT JOIN ecosystem.grades g
+            ON g.list_id = 'b1000000-0000-4000-8000-000000000001'::uuid
+           AND g.name = ${p.memb.belt} AND g.is_active = true
+         WHERE a.slug = ${DISCIPLINA_POR_DEFECTO}
+         LIMIT 1` : [];
       if (!yaTiene) {
         await tx`
-          INSERT INTO ecosystem.user_disciplines (user_id, discipline, current_grade)
-          VALUES (${sub}, ${DISCIPLINA_POR_DEFECTO}, ${p.memb.belt})`;
+          INSERT INTO ecosystem.user_disciplines
+            (user_id, discipline, current_grade, art_id, grade_id, current_grade_order)
+          VALUES (${sub}, ${DISCIPLINA_POR_DEFECTO}, ${p.memb.belt},
+            ${catalogo?.art_id ?? null}, ${catalogo?.grade_id ?? null}, ${catalogo?.sort_order ?? null})`;
         informe.personas.cinturonesImportados.push({
           correo,
           cinturon: p.memb.belt,
@@ -536,7 +549,9 @@ export async function reconciliar(tx, opts = {}) {
       } else if (!yaTiene.current_grade) {
         await tx`
           UPDATE ecosystem.user_disciplines
-             SET current_grade = ${p.memb.belt}, updated_at = now()
+             SET current_grade = ${p.memb.belt}, updated_at = now(),
+                 art_id = ${catalogo?.art_id ?? null}, grade_id = ${catalogo?.grade_id ?? null},
+                 current_grade_order = ${catalogo?.sort_order ?? null}
            WHERE id = ${yaTiene.id}`;
         informe.personas.cinturonesImportados.push({
           correo,

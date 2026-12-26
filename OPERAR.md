@@ -2953,6 +2953,81 @@ cuando la llave deja de valer, F8 sube lo que falte al final, como siempre.
 
 ---
 
+## 4.26 El catálogo de artes y listas de grados
+
+El catálogo vive en **ecosystem**, con la migración `0025_catalogo_multiarte`.
+Las fuentes y los límites de cada referencia están en
+[docs/multiarte/referencias.md](docs/multiarte/referencias.md). Una plantilla
+identifica a su asociación y edición; no implica que todos los clubes de esa
+arte usen la misma progresión ni que estén afiliados a esa asociación.
+
+| Tabla | Qué guarda |
+|---|---|
+| `martial_arts` | Arte, orden y si Campeonatos tiene un motor disponible para ella |
+| `grade_lists` | Lista, dueño, procedencia, publicación y revisión |
+| `grades` | Nombre, orden, familia/número, colores y patrón de cada grado |
+| `organization_arts` | Una selección por organización y arte: lista explícita, herencia o sin cinturones |
+| `user_disciplines` | Arte/grado enlazados y copia del nombre y orden al registrarlo |
+
+**Tres niveles:** las plantillas de DINAMYT no tienen `owner_org_id`; una
+federación o liga publica su lista para quienes la heredan; un club puede
+conservar una copia propia. Copiar crea grados independientes: la referencia
+`source_list_id` cuenta de dónde salió, no sincroniza sus cambios.
+
+En el portal, **`/admin` → Artes y cinturones** mantiene las plantillas.
+**`/mi-organizacion` → Artes y cinturones**, para gestores de federaciones y
+ligas, permite copiar, editar y publicar. Publicar pone esa lista **en uso**
+para su arte; «Usar esta lista» cambia a otra publicada o vuelve a la
+plantilla. Una selección explícita del club prevalece sobre la herencia.
+El servidor comprueba los permisos actuales en la base, no solo el rol que
+traía el pase al entrar.
+
+Guardar exige la `revision` leída: un **409** indica que otra persona cambió
+la lista y hay que volver a cargarla antes de guardar. También da 409 devolver
+a borrador una lista que alguna organización usa o hereda. El arte y el dueño
+se fijan al crear: al editar, la API rechaza con un **400** cualquier campo de
+más, así que quien la llame manda solo lo editable.
+
+Retirar un grado lo marca inactivo; no se borra una llave que todavía puede
+señalar un alumno.
+Editar o reordenar listas **nunca reescribe** `current_grade` ni
+`current_grade_order`. `since` sigue siendo desde cuándo entrena, no la fecha
+en que obtuvo el cinturón.
+
+La migración conserva los once cinturones locales de los clubes GHA actuales,
+sus nombres, orden y cinco grupos de competencia, y deja en hapkido con esa
+lista a los clubes que ya existían (`CLUB` y `ACADEMY`). No la presenta como
+una norma universal de GHA. Solo enlaza coincidencias exactas de hapkido: los
+valores desconocidos permanecen con su texto y sin grado del catálogo,
+pendientes de revisión. No se deduplican registros antiguos.
+
+**Eliminar una organización** se lleva su selección de artes. Si tiene listas
+propias o historial (invitaciones, solicitudes o avisos), responde 400: lo que
+toca es desactivarla.
+
+**Transición a Membresías:** sus pantallas y el perfil todavía usan la lista
+anterior hasta la fase 2 de `PLAN-MULTIARTE.md`. El endpoint de disciplinas
+acepta ese formato: actualiza las referencias al cambiar el grado, conserva
+la instantánea al corregir solamente «entrena desde» y no convierte colores
+de otras artes. El aviso `belt` de `/sync/persona` solo sale para hapkido,
+porque el espejo todavía tiene un cinturón por persona. La reconciliación
+también enlaza únicamente coincidencias de la lista local.
+
+La portada lee **`GET /catalog/arts`**, sin sesión: solo las artes. `GET
+/catalog` trae además las plantillas con sus grados. Tener una plantilla no
+activa un reglamento: únicamente hapkido tiene `competition_enabled = true`.
+Al desarrollar otro motor se actualiza ese dato; no hay que reescribir la
+portada. Si el catálogo no responde, el resto de la página sigue disponible.
+
+Antes de desplegar: respaldo (§1.5), compilación y migración **antes** de
+reiniciar (§1.2). El ensayo aislado de la migración, con datos sintéticos, es:
+
+```bash
+pnpm --filter @dinamyt/ecosystem-api catalogo:migracion:ensayo
+```
+
+---
+
 # PARTE 5 · Las trampas que ya costaron una tarde
 
 ## 5.1 Una transacción olvidada secuestra la base entera

@@ -8,53 +8,81 @@
 >
 > **Regla de este plan: no se inventa nada del deporte.** Ni una lista de
 > cinturones ni un punto de reglamento sale de memoria: sale de lo que diga
-> el dueño o del documento oficial que él entregue. Lo que no se sabe va a
-> «Preguntas abiertas».
+> el dueño o de una fuente oficial identificada. El 15 nov autorizó buscar
+> esas fuentes en internet y escoger referencias, empezando por WT/WTF.
+> Lo que no se sabe se documenta como pendiente; no se completa de memoria.
 
 ## Siguiente paso
 
-1. **El dueño entrega P2 y P3**: qué federación manda en cada arte de la
-   primera tanda y su lista oficial de cinturones. Con eso se escriben la
-   migración del catálogo y sus plantillas. P5b (clases y planes por arte)
-   hace falta antes de la fase 2.
-2. Mientras tanto, desplegar el portal (`OPERAR.md` §2.3): la portada
-   multiarte está en `main` desde el 31 oct.
+**Cerrar la fase 1.** Está entera en la rama `codex/catalogo-multiarte` y
+probada en local (26 dic 2026); falta revisarla con `/thermos`, fusionarla y
+desplegarla. Lleva migración: respaldo y `db:migrar` **antes** de reiniciar
+(`OPERAR.md` §1.2, §2.3 y §2.5). Cómo funciona, en `OPERAR.md` §4.26.
+
+Después, la fase 2: que el club elija sus artes y sus cinturones.
+
+Las referencias de competición y las plantillas de grados están en
+[docs/multiarte/referencias.md](docs/multiarte/referencias.md), con autor,
+edición, enlaces y límites. Tener la plantilla de un arte no activa su
+reglamento: eso es la fase 3.
 
 ## Lo que decidió el dueño (31 oct 2026)
 
 - **El orden:** portada, Membresías, Campeonatos; Academy, al encenderse.
 - **La primera tanda de artes**, además de hapkido: taekwondo, kickboxing,
   karate y judo (P1). En Campeonatos, taekwondo va primero.
-- **Las listas de cinturones, en tres capas** (P4): plantilla de DINAMYT,
-  lista de la federación, copia propia del club. Detalle en la fase 1.
+- **Las listas de cinturones, en tres capas, y gana la más cercana al club**
+  (P4): plantilla de DINAMYT, lista de su federación o liga, copia propia del
+  club. Cada arte cambia los colores, el orden y la cantidad, y a veces también
+  cada asociación; pero un maestro no escribe la lista a mano si es la misma de
+  la suya.
 - **Un alumno puede entrenar varias artes en el mismo club**, con un cinturón
   en cada una (P5).
 - **Todos los clubes de hoy son de hapkido GHA** (P6): la migración los deja
-  en hapkido con la lista GHA y nadie nota el cambio.
+  en hapkido con su lista actual y nadie nota el cambio. La investigación del
+  15 nov aclara que esa lista local no es un estándar de colores de toda GHA.
 - **La portada no se reescribe por arte** (P11): la frase de entrada dice
   «artes marciales» y no nombra ninguna. Las artes, y cuáles tienen
-  reglamento de competencia, salen de `apps/ecosystem-portal/src/lib/artes.ts`
-  (la fila «Para tu arte» y la nota de la pestaña de Campeonatos).
+  reglamento de competencia, salen del catálogo (la fila «Para tu arte» y la
+  nota de la pestaña de Campeonatos).
+
+### Decisiones del 15 nov 2026
+
+- **Fuentes (P2/P3/P10):** el dueño no tiene una federación o reglamento
+  específico; encarga buscar fuentes oficiales de las cinco artes y tomar
+  esas referencias. Se empieza por WT/WTF y se continúa con las demás.
+  No se limita la búsqueda a un reglamento colombiano.
+- **Pagos (P5b): un plan cubre todas las artes del club.** Los grados y las
+  artes que entrena cada alumno se registran individualmente.
+
+**Selección de referencias realizada con ese encargo:** WT para taekwondo,
+WAKO para kickboxing, WKF para karate, IJF para judo y conservación de GHA
+para hapkido. Las plantillas iniciales de grados se atribuyen por separado:
+DTU, programa WAKO abril 2025, IOGKF España, guía IJF 2026 y lista local
+DINAMYT de los clubes GHA. El documento de referencias explica cada una;
+no se presentan como listas universales ni como afiliación del club.
+
+El 16 nov se amplió la investigación de hapkido con **FEDECOLHAP** como
+candidata nacional e **IHF** como alternativa internacional. Sus fuentes y
+lo que falta verificar están en `docs/multiarte/referencias.md`; todavía no
+se han incorporado sus plantillas ni reglamentos a la aplicación.
 
 ## Las fases
 
 | Fase | Qué | Estado |
 |---|---|---|
-| 0 | La portada habla de artes marciales, no solo de hapkido | En `main` (31 oct); falta desplegar el portal |
-| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | Decidido el modelo; esperando P2 y P3 |
+| 1 | El catálogo: artes y listas de cinturones, en el ecosistema | Escrita y probada en local; falta `/thermos`, fusionar y desplegar |
 | 2 | Membresías: el club elige sus artes y sus cinturones | Después de la 1 |
 | 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | Después de la 2; es la más grande |
 | 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
 
-## Dónde estamos (31 oct 2026)
+## Dónde estamos (26 dic 2026)
 
 Lo que hoy es solo de hapkido, pieza por pieza:
 
 | Pieza | Hoy | Dónde |
 |---|---|---|
-| Portada del portal | Multiarte en `main`: la frase dice «artes marciales»; la fila «Para tu arte» enseña las cinco de la primera tanda y la pestaña de Campeonatos dice «Reglamentos de competencia: hapkido» | `apps/ecosystem-portal/src/lib/artes.ts`, `app/page.tsx` |
 | Perfil y ficha del miembro, en el portal | El cinturón se elige de los 11 de hapkido y la disciplina se guarda como `hapkido` | `lib/validacion.ts` (`CINTURONES_GRADO`), `perfil/page.tsx:284`, `mi-organizacion/miembro/[id]/page.tsx:214` |
-| Ecosistema (la base) | `user_disciplines` **ya admite varias artes por persona** (`discipline` + `current_grade`, texto libre). El club no tiene arte. Las organizaciones ya cuelgan unas de otras (`type` FEDERATION, LEAGUE, CLUB, ACADEMY y `parent_id`) | `apps/ecosystem-api/src/db/schema/index.ts` |
 | Membresías | Los 11 cinturones de hapkido, en dos constantes (API y web); `users.belt` es una sola columna; el club no tiene arte. El pie dice «DINAMYT Membresías · Hapkido» | `lib/cinturones.ts` (las dos), `packages/membresias-db/src/schema/identidad.ts:105`, `components/PieLegal.tsx:63` |
 | Campeonatos | El reglamento de hapkido, mitad en datos (`seed_categorias.py`: puntos, faltas, rondas, jueces) y mitad en código (`combate_engine.py` repite los topes de faltas; `sockets/combate_ns.py`). Los cinturones de hapkido se convierten en 5 grupos de competencia (BLANCO, PRINCIPIANTE, INTERMEDIO, AVANZADO, NEGRO) | `dinamyt-combat`: `backend/app/models/competidor.py:20-43`, `backend/app/engine/`, `frontend/src/lib/api.ts:1030` |
 | Textos de Campeonatos que dicen hapkido | Descripción, manifiesto, pie, pantalla del juez y encabezado de reportes («Global Hapkido Association»). Hoy son verdad: cambian en la fase 3 | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166`, `backend/app/api/reportes.py:906` |
@@ -62,71 +90,32 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 
 ## Fase 1 · El catálogo de artes y cinturones
 
-### Quién define la lista de cinturones
+Escrita. Las tablas, los permisos, lo que hace la migración y las rutas están
+en `OPERAR.md` §4.26; esta parte se borra al desplegarla.
 
-El dueño lo planteó así: cada arte cambia los colores, el orden y la cantidad,
-y a veces cambia **dentro** de la misma arte según la asociación; pero no
-quiere que cada maestro escriba la lista a mano si es la misma de su
-asociación.
-
-**Decidido (P4): tres capas, y gana la más cercana al club.**
-
-1. **Plantillas de DINAMYT**, una o varias por arte («Hapkido · GHA»,
-   «Taekwondo · …», «Kickboxing · …»), listas para elegir en un clic. Las
-   mantiene el super admin.
-2. **La lista de su federación o asociación.** Si el club cuelga de una
-   federación o liga dentro de DINAMYT (`parent_id`), esa organización publica
-   su lista una vez y sus clubes la usan sin tocar nada. Si la federación la
-   cambia, les cambia a todos.
-3. **La copia propia del club**, solo cuando la suya es distinta: el maestro
-   copia una lista y la ajusta (orden, colores, grados de más o de menos). La
-   copia es del club y no cambia si cambia el original.
-
-Un club usa **una sola lista por arte**. Y el cinturón de una persona se guarda
-como era el día que se le dio (nombre y orden), como ya hace Campeonatos al
-inscribir: editar una lista nunca reescribe el historial.
-
-**Cada grado de una lista lleva:** orden, nombre (como lo dice esa arte:
-«Amarillo», «8.º kup»…), color, segundo color para los mixtos
-(«Naranja/Verde»), si es de color o negro (kup/kyu frente a dan/poom), y **su
-grupo de competencia** (los 5 de Campeonatos), que es lo que deja armar
-categorías con cualquier arte.
-
-**Dónde vive: en el ecosistema**, como el cinturón de la persona, que ya está
-allí (`user_disciplines`, decisión del 21 ago 2026: el ecosistema es la fuente
-de verdad de la persona). Tablas nuevas, nombres por decidir al escribir la
-migración: artes, listas de grados (con su dueño: DINAMYT, una federación o un
-club), los grados de cada lista, y qué lista usa cada club en cada arte.
-`user_disciplines` pasa a apuntar al grado del catálogo.
-
-- **Membresías** recibe la copia por `/sync/club` (el aviso HTTP que ya lleva
-  los datos del club) y la persona por `/sync/persona`. **Sola, sin
-  ecosistema**, trae las plantillas dentro y el maestro elige allí.
-- **Campeonatos** toma el grupo de competencia del grado, en vez de su tabla de
-  hapkido.
-- **Academy** lee el catálogo en vez de tener el suyo (fase 4).
-- **La portada** también: `lib/artes.ts` del portal deja de ser una lista
-  escrita a mano y lee las artes del catálogo.
-
-**Descartado:** lo que decía la hoja de ruta (§8.3, hasta el 31 oct): el arte
-como texto libre y los grados por club, solo en Membresías. Cada maestro de
-la misma asociación escribiría la misma lista, y Campeonatos y Academy no la
-entenderían.
-
-**Hecho cuando:** existen las tablas y las plantillas que el dueño entregue,
-el super admin las edita desde `/admin`, y una federación puede publicar la
-suya.
+**Hecho cuando:** en producción existen las tablas y las plantillas
+verificadas, el super admin las edita desde `/admin`, una federación publica
+la suya, y los clubes de hoy no notan ninguna diferencia. Los cinturones
+antiguos sin correspondencia se conservan para revisión, sin convertirlos.
 
 ## Fase 2 · Membresías
 
+- **Cómo le llega el catálogo:** la lista del club por `/sync/club`, el aviso
+  que ya lleva sus datos, y el cinturón de la persona por `/sync/persona`.
+  **Sola, sin ecosistema**, trae las plantillas dentro y el maestro elige allí.
+- **Un club usa una sola lista por arte.** Copia y ajusta la suya (orden,
+  colores, grados de más o de menos) solo cuando es distinta de la de su
+  federación. La API ya lo admite; falta la pantalla.
 - **Al entrar el maestro dueño de un club sin artes:** «¿Qué artes enseña tu
   club?» (una o varias), y por cada una, su lista de cinturones (la de su
   federación, una plantilla o una copia propia). Igual al fundar el club en el
   portal (`/mi-organizacion`), que es donde nace el club cuando hay
   ecosistema. En Membresías sola, el club lo crea el super admin
   (`POST /orgs`) y el paso sale al primer ingreso del maestro.
-- **Los clubes que ya existen** pasan a hapkido con la lista GHA en la
-  migración, para que nadie note nada (P6: todos son de hapkido GHA).
+- **Los clubes que ya existen** pasan a hapkido con la lista local actual en
+  la migración, para que nadie note nada (P6: todos son de hapkido GHA).
+- **Un plan de pago cubre todas las artes del club** (P5b). Añadir otra arte
+  al alumno no exige contratar otro plan por ese motivo.
 - **La ficha del alumno:** en qué arte o artes entrena y su cinturón en cada
   una (P5). `users.belt` pasa a una tabla por arte; `lib/cinturones.ts` (API y
   web) deja de ser una constante y pasa a ser la lista del club.
@@ -166,19 +155,23 @@ impresos.
 2. **Sacar «hapkido» como el primer paquete sin cambiar ni un comportamiento.**
    La prueba de que salió bien: un campeonato viejo, recalculado con el
    paquete, da exactamente los mismos resultados.
-3. Taekwondo, con el reglamento que entregue el dueño (P8, P10).
-4. Kickboxing (P9, P10).
-5. Karate y judo, con sus reglamentos (P10); el orden entre los dos, por
+3. Taekwondo, con las referencias WT documentadas; concretar modalidades y
+   sistema de puntuación del primer evento (P8).
+4. Kickboxing, con las referencias WAKO y las modalidades de P9.
+5. Karate y judo, con las referencias WKF e IJF; el orden entre los dos, por
    decidir.
 
 Ojo: Hong, Chung, KyongGo y GamJeum son vocabulario común de hapkido y
 taekwondo, pero eso no hace iguales los reglamentos. Nada de taekwondo se da
 por igual al hapkido sin leer su reglamento.
 
+**Los grupos de competencia no salen del color del cinturón.** Hapkido conserva
+los cinco de hoy. Las fuentes de las demás artes no definen esa equivalencia:
+la da el reglamento de cada una, y hasta entonces el grado queda sin grupo.
+
 Los textos que hoy dicen «Hapkido» o «Global Hapkido Association» pasan a
 salir del arte y del organizador de cada campeonato. **Al estrenar un
-reglamento**, se marca `campeonatos: true` en su línea de
-`apps/ecosystem-portal/src/lib/artes.ts` (o en el catálogo, si ya existe): la
+reglamento**, su arte pasa a `competition_enabled = true` en el catálogo y la
 nota de la portada cambia sola.
 
 **Hecho cuando:** un campeonato de taekwondo se crea, se puntúa en vivo y se
@@ -195,16 +188,6 @@ cinturón de un alumno sea el mismo en las cuatro webs.
 Al responderse, la respuesta pasa a «Lo que decidió el dueño» y la pregunta
 se borra de aquí.
 
-**Para la fase 1 (catálogo) y la 2 (Membresías):**
-
-- **P2.** Por cada arte de la primera tanda (hapkido, taekwondo, kickboxing,
-  karate, judo), qué federación o asociación manda en Colombia, y si hay más
-  de una (taekwondo WT o ITF; karate, ¿qué estilo?; hapkido, ¿solo GHA?).
-- **P3.** La lista oficial de cinturones de cada una: orden, colores, nombre
-  de cada grado, si llevan puntas o rayas, cuántos dan. ¿Hay documento?
-- **P5b.** ¿Las clases y los planes de pago se separan por arte, o un plan
-  sirve para todas las artes del club?
-
 **Para la fase 3 (Campeonatos):**
 
 - **P7.** ¿Un campeonato es de una sola arte, o hay eventos con varias?
@@ -212,4 +195,7 @@ se borra de aquí.
   jueces desde el celular, como hoy, o con petos electrónicos?
 - **P9.** Kickboxing: ¿qué modalidades (tatami: point fighting, light contact,
   kick light; ring: full contact, low kick, K1; formas musicales)?
-- **P10.** Los reglamentos que se usan en Colombia para cada arte, en PDF.
+
+Los pendientes de lectura técnica y las discrepancias de las fuentes están
+en `docs/multiarte/referencias.md`; se resuelven durante el desarrollo, sin
+volver a pedir al dueño los documentos cuya búsqueda ya delegó.

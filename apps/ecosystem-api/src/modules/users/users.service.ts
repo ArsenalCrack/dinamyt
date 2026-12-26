@@ -1,4 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { db } from '../../db';
 import {
   users,
@@ -12,6 +16,7 @@ import {
 import { eq, and, gt, lt, inArray, isNull, sql } from 'drizzle-orm';
 import { ROLES_GESTOR } from '../../common/roles';
 import { normalizarCorreo } from '../../common/validacion';
+import { referenciasDelGradoLegado } from '../../common/catalogo-legado';
 import {
   cifradoApagadoEnProduccion,
   encryptField,
@@ -448,8 +453,45 @@ export class UsersService {
   // lo cambia el maestro (promociones); el modelo ya soporta varias disciplinas.
   async setDiscipline(
     userId: string,
-    data: { discipline: string; currentGrade?: string | null; since?: string | null },
+    data: {
+      discipline: string;
+      currentGrade?: string | null;
+      since?: string | null;
+    },
   ) {
+    if (
+      !data ||
+      typeof data.discipline !== 'string' ||
+      !data.discipline.trim() ||
+      data.discipline.length > 80
+    ) {
+      throw new BadRequestException(
+        'Indica una disciplina de hasta 80 caracteres.',
+      );
+    }
+    if (
+      data.currentGrade !== undefined &&
+      data.currentGrade !== null &&
+      (typeof data.currentGrade !== 'string' ||
+        !data.currentGrade.trim() ||
+        data.currentGrade.length > 50)
+    ) {
+      throw new BadRequestException(
+        'Indica un grado de hasta 50 caracteres, o null para quitarlo.',
+      );
+    }
+    if (
+      data.since !== undefined &&
+      data.since !== null &&
+      (typeof data.since !== 'string' ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(data.since) ||
+        !Number.isFinite(Date.parse(data.since)) ||
+        new Date(data.since).toISOString().slice(0, 10) !== data.since)
+    ) {
+      throw new BadRequestException(
+        'La fecha de inicio debe ser una fecha válida con formato AAAA-MM-DD.',
+      );
+    }
     const existing = await db
       .select()
       .from(userDisciplines)
@@ -462,24 +504,44 @@ export class UsersService {
       .limit(1);
 
     if (existing[0]) {
+      // Corregir la fecha de inicio no vuelve a otorgar el grado. Incluso si
+      // entretanto cambió su lista, se conserva el nombre y orden guardados.
+      const referencias =
+        data.currentGrade !== undefined &&
+        data.currentGrade !== existing[0].currentGrade
+          ? await referenciasDelGradoLegado(data.discipline, data.currentGrade)
+          : {};
       // `undefined` es «no lo toques» y `null` es «bórralo»: con `??` los dos
       // significaban lo mismo y no había forma de quitar una fecha mal puesta.
       const [row] = await db
         .update(userDisciplines)
         .set({
-          ...(data.currentGrade !== undefined && { currentGrade: data.currentGrade }),
+          ...referencias,
+          ...(data.currentGrade !== undefined && {
+            currentGrade: data.currentGrade,
+          }),
           ...(data.since !== undefined && { since: data.since }),
           updatedAt: new Date(),
         })
         .where(eq(userDisciplines.id, existing[0].id))
         .returning();
-      espejarPersona(userId, { belt: row.currentGrade, trainsSince: row.since });
+      if (data.discipline === 'hapkido') {
+        espejarPersona(userId, {
+          belt: row.currentGrade,
+          trainsSince: row.since,
+        });
+      }
       return row;
     }
 
+    const referencias = await referenciasDelGradoLegado(
+      data.discipline,
+      data.currentGrade ?? null,
+    );
     const [row] = await db
       .insert(userDisciplines)
       .values({
+        ...referencias,
         userId,
         discipline: data.discipline,
         currentGrade: data.currentGrade ?? null,
@@ -489,7 +551,14 @@ export class UsersService {
     // El grado y la antigüedad van al carnet que imprime Membresías: cambiarlos
     // aquí y que allí siguieran los anteriores era justo lo que hacía dudar de
     // cuál de los dos era el bueno.
-    espejarPersona(userId, { belt: row.currentGrade, trainsSince: row.since });
+    // Membresías sigue teniendo un solo cinturón hasta la fase 2. Un grado de
+    // otra arte no puede pisar el hapkido que imprime su carnet actual.
+    if (data.discipline === 'hapkido') {
+      espejarPersona(userId, {
+        belt: row.currentGrade,
+        trainsSince: row.since,
+      });
+    }
     return row;
   }
 

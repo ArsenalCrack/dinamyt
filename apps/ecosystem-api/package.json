@@ -37,6 +37,7 @@
     "reconciliar": "node scripts/reconciliar-identidades.mjs",
     "reconciliar:ensayo": "node scripts/probar-reconciliacion.mjs",
     "restaurar:ensayo": "node scripts/probar-restauracion.mjs",
+    "catalogo:migracion:ensayo": "node scripts/catalogo-migracion-ensayo.mjs",
     "sesion:ensayo": "node scripts/probar-reloj-sesion.mjs",
     "zonas:ensayo": "node scripts/probar-zonas.mjs"
   },

@@ -17,6 +17,7 @@ import {
   orgClubInvitations,
   orgJoinRequests,
   orgInvitations,
+  gradeLists,
 } from '../../db/schema';
 import {
   and,
@@ -51,6 +52,7 @@ import {
 } from '../../common/roles-por-app';
 import { ROLES_GESTOR, esRolGestor } from '../../common/roles';
 import { patronBusqueda } from '../../common/busqueda';
+import { esReferenciaViva } from '../../common/errores-pg';
 import { normalizarCorreo } from '../../common/validacion';
 
 // Quién puede GESTIONAR una organización (editar su ficha, invitar gente,
@@ -632,10 +634,28 @@ export class OrganizationsService {
         'La organización tiene suscripciones: desactívala en su lugar.',
       );
     }
+    // Sus grados pueden estar concedidos: no se borran con ella.
+    const [lista] = await db
+      .select({ id: gradeLists.id })
+      .from(gradeLists)
+      .where(eq(gradeLists.ownerOrgId, orgId))
+      .limit(1);
+    if (lista) {
+      throw new BadRequestException(
+        'La organización tiene listas de cinturones propias: desactívala en su lugar.',
+      );
+    }
     const result = await db
       .delete(organizations)
       .where(eq(organizations.id, orgId))
-      .returning();
+      .returning()
+      .catch((error: unknown) => {
+        // Invitaciones, solicitudes y avisos la nombran y no se van con ella.
+        if (!esReferenciaViva(error)) throw error;
+        throw new BadRequestException(
+          'La organización tiene historial (invitaciones, solicitudes o avisos): desactívala en su lugar.',
+        );
+      });
     if (!result[0]) throw new NotFoundException('Organización no encontrada.');
     return { ok: true };
   }
