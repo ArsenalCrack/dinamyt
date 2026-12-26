@@ -42,7 +42,7 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 
 | # | Qué | De qué es | Tamaño |
 |---|---|---|---|
-| 0 | [**Cumplir lo que la política promete**](#0--cumplir-lo-que-la-política-promete), y revisar el código con thermos y anti-slop | Decisiones tuyas + código | Días, por fases |
+| 0 | [**Cumplir lo que la política promete**](#0--cumplir-lo-que-la-política-promete), y revisar el código con thermos y anti-slop, [**organizaciones y suscripciones del panel**](#08--organizaciones-y-suscripciones-del-panel) incluidas | Decisiones tuyas + código | Días, por fases |
 | 1 | [**Varias artes marciales**](#1--varias-artes-marciales): portada, Membresías, Campeonatos y Academy | Decisiones tuyas + código | Semanas, por fases |
 | 2 | [Probar lo desplegado](#2--probar-lo-desplegado), candado y publicación en vivo incluidos | A mano | 2–3 h |
 | 3 | [DMARC a `quarantine`](#3--dmarc-a-quarantine) | DNS | 15 min, y mirar informes antes |
@@ -257,6 +257,49 @@ de antes de fusionar se hizo; esto quedó:
   `catalog.*`, con la partición de `i18n.tsx` de 0.6.
 - **`catalogo-migracion-ensayo.mjs`** ya cumplió cuando la 0025 esté en la VPS:
   borrarlo, con su comando de `package.json` y de `OPERAR.md` §4.26.
+
+### 0.8 · Organizaciones y suscripciones del panel
+
+Lo pediste el 26 de diciembre de 2026: ese apartado de `/admin` te parece lleno
+de errores, y hay que revisarlo y ordenar su lógica. Es una revisión entera y no
+parches sueltos: crear y afiliar organizaciones, su gente y sus roles, los
+planes y sus tarifas, crear, abonar, renovar, suspender y borrar una
+suscripción, los vencimientos y el recaudo. Las reglas que tiene que cumplir
+están en `OPERAR.md` §4.5, §4.16, §4.18 y §4.19.
+
+**Ya visto al apuntarlo**, leyendo el código y sin probarlo en pantalla:
+
+- **El día que vence, el acceso se corta a las 7 de la mañana** (hora de
+  Colombia) y la fila dice «venció», mientras la tarjeta de Vencimientos la da
+  todavía por vencer: `ends_at` es un día guardado al mediodía UTC, y se compara
+  con el reloj.
+- **La fecha de inicio no cuenta**: activa, una suscripción que empieza el mes
+  que viene ya abre las aplicaciones.
+- **Crear no comprueba** que el fin vaya después del inicio (editar sí) ni que
+  el club tenga ya viva otra del mismo plan.
+- **Dar un plan son dos pasos**, y el aviso lo dice en clave («queda
+  PENDING_REVIEW: actívala»). Hasta entonces el club no abre nada.
+- **Dos cobros a la vez pierden uno**: abonar y renovar leen el total, suman y
+  escriben sin transacción, y el historial va en un paso aparte.
+- **Corregir el monto no recalcula el estado del pago**: puede seguir «pagada»
+  debiendo.
+- **El panel dice «el cambio es inmediato»** y §4.5 dice que no: el pase dura 30
+  minutos. Y §4.5 manda usar `CANCELLED`, un estado que no existe.
+- **Un club puede pagar lo que su federación ya le da** y nada lo avisa (§4.5).
+- **«Activa y sin vencer» está escrita cuatro veces en la API** y otras dos en el
+  portal, y las personales repiten casi las mismas rutas.
+
+**Dónde:** `admin/page.tsx` (2.500 líneas; partirlo ya está en 0.6),
+`FilaSuscripcion.tsx` y `PanelRecaudo.tsx` en el portal; `modules/subscriptions`
+y `modules/organizations` en la API. De las suscripciones solo tienen prueba
+abonar, corregir, borrar y renovar, y con una base simulada; crear, cotizar, los
+vencimientos, los avisos y el recaudo, ninguna.
+
+**Cómo:** recorrerlo en pantalla con una base ficticia que tenga de todo
+(vencidas, sin pagar, con abonos, heredadas de una federación, un club sin
+nadie), apuntar cada fallo aquí y decidir contigo las reglas que falten antes de
+tocar código. **Hecho cuando** cada regla de §4.5 tiene su prueba y el recorrido
+sale limpio.
 
 ---
 
