@@ -1,8 +1,15 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { memberships, notifications, users } from '@dinamyt/membresias-db';
+import {
+  memberships,
+  notifications,
+  orgs,
+  pushSubscriptions,
+  users,
+} from '@dinamyt/membresias-db';
 import { crearEscenario } from './testing/escenario';
 import { planNotificaciones, resumenParaElClub } from './lib/notifications';
+import * as push from './lib/push';
 import { vigentes } from './routes/notifications';
 import { todayStr } from './lib/billing';
 
@@ -768,6 +775,65 @@ describe('notificaciones', () => {
       });
       expect(otra.json().creados).toBe(0);
 
+      delete process.env.CRON_SECRET;
+      await app.close();
+    });
+
+    /**
+     * ── El plan del club venció: silencio, y solo el suyo ───────────────────
+     *
+     * Con el club en pausa nadie puede entrar (402), y aun así cada mañana
+     * salía «tu mensualidad venció» a sus alumnos y el resumen al maestro. Se
+     * miran los DOS caminos: la fila de la campana y el envío al celular, que
+     * es el que suena.
+     */
+    it('se salta el club en pausa —maestro, auxiliar y alumnos— y vuelve solo al renovar', async () => {
+      const { app, db, ids, orgId, otroOrgId } = await crearEscenario();
+      process.env.CRON_SECRET = 'el-bueno';
+      const enviar = vi.spyOn(push, 'enviarPush').mockResolvedValue(true);
+      const cron = async () =>
+        (
+          await app.inject({
+            method: 'POST',
+            url: '/notifications/cron',
+            headers: { 'x-cron-secret': 'el-bueno' },
+          })
+        ).json();
+      /** A quién le sonó el celular: cada persona se suscribió con su id. */
+      const sonaron = () => enviar.mock.calls.map(([s]) => s.endpoint).sort();
+
+      await db.insert(memberships).values([
+        { orgId, userId: ids.alumno, venceEl: '2000-01-01' },
+        { orgId: otroOrgId, userId: ids.alumnoAjeno, venceEl: '2000-01-01' },
+      ]);
+      await db.insert(pushSubscriptions).values(
+        [ids.owner, ids.staff, ids.alumno, ids.ownerAjeno, ids.alumnoAjeno].map(
+          (userId) => ({ userId, endpoint: userId, p256dh: 'p', auth: 'a' }),
+        ),
+      );
+
+      await db
+        .update(orgs)
+        .set({ planBloqueadoDesde: new Date() })
+        .where(eq(orgs.id, orgId));
+
+      expect(await cron()).toMatchObject({ clubes: 1, enPausa: 1, creados: 1 });
+      expect(
+        (await db.select({ de: notifications.userId }).from(notifications)).map((f) => f.de),
+      ).toEqual([ids.alumnoAjeno]);
+      expect(sonaron()).toEqual([ids.ownerAjeno, ids.alumnoAjeno].sort());
+
+      // Renovó: el ecosistema quita la pausa (`/sync/plan`) y nadie hace nada más.
+      enviar.mockClear();
+      await db
+        .update(orgs)
+        .set({ planBloqueadoDesde: null })
+        .where(eq(orgs.id, orgId));
+
+      expect(await cron()).toMatchObject({ clubes: 2, enPausa: 0, creados: 1 });
+      expect(sonaron()).toEqual([ids.alumno, ids.owner, ids.staff].sort());
+
+      enviar.mockRestore();
       delete process.env.CRON_SECRET;
       await app.close();
     });

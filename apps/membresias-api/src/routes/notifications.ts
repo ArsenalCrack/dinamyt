@@ -408,10 +408,17 @@ export async function notificationsRoutes(app: FastifyInstance) {
 
     // Cruza clubes por definición: el trabajo es justamente recorrerlos todos.
     return sinFiltroDeClub(req.server.db, async (db) => {
-      const clubes = await db
-        .select({ id: orgs.id })
+      const activos = await db
+        .select({ id: orgs.id, enPausaDesde: orgs.planBloqueadoDesde })
         .from(orgs)
         .where(eq(orgs.isActive, true));
+
+      // Con el plan del club vencido o suspendido no se avisa a nadie: ni al
+      // maestro ni a sus alumnos. Ninguno puede entrar (`requireAuth` contesta
+      // 402), así que «tu mensualidad venció» les pedía algo que no podían
+      // hacer. Al club se lo dice el portal, una vez. Al renovar, el ecosistema
+      // quita la pausa y los avisos vuelven solos a la mañana siguiente.
+      const clubes = activos.filter((c) => !c.enPausaDesde);
 
       let creados = 0;
       let pushEnviados = 0;
@@ -425,7 +432,14 @@ export async function notificationsRoutes(app: FastifyInstance) {
           /* siguiente club */
         }
       }
-      return { clubes: clubes.length, creados, pushEnviados };
+      // `enPausa` va en la respuesta para que el registro del reloj distinga
+      // «no había nada que avisar» de «no se avisó porque su plan venció».
+      return {
+        clubes: clubes.length,
+        enPausa: activos.length - clubes.length,
+        creados,
+        pushEnviados,
+      };
     });
   });
 

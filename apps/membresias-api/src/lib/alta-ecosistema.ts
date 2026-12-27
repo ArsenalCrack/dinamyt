@@ -58,7 +58,14 @@ export interface AltaPedida {
   phone?: string | null;
   /** El rol de aquí: `student`, `staff` o `guardian`. */
   role: string;
-  /** El `eco_sub` del maestro que inscribe, para la trazabilidad. */
+  /** Los cinturones con los que entra, por el id del grado. */
+  belts?: { art: string; gradeId: string | null }[];
+  /** Desde cuándo entrena. Allí va con el cinturón. */
+  trainsSince?: string | null;
+  /**
+   * El `eco_sub` del maestro que inscribe, para la trazabilidad. Con su id de
+   * aquí el portal rechazaría el alta: apunta a una cuenta que allí no existe.
+   */
   invitadoPor?: string | null;
 }
 
@@ -72,6 +79,9 @@ export interface AltaHecha {
     enlace?: string;
     venceEnDias: number;
   } | null;
+  /** Cómo quedó en el portal. Se comprueba con `cinturonesDelPortal`. */
+  belts?: unknown;
+  trainsSince?: string | null;
 }
 
 /**

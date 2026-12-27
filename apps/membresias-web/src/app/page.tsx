@@ -7,11 +7,12 @@ import { api, mensajeError } from '@/lib/api';
 import { rutaInicio, useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { claseEstado, claveEstado, fmtFecha, fmtMoneda } from '@/lib/formato';
-import { CINTURONES, cinturonPorNombre, fondoCinturon } from '@/lib/cinturones';
+import { useArtes, useFiltrosDeCinturon, type Cinturon } from '@/lib/cinturones';
 import { useFiltros } from '@/lib/preferencias';
 import { Avatar } from '@/components/Avatar';
 import { CampoImagen } from '@/components/CampoImagen';
-import { Cinturon } from '@/components/Cinturon';
+import { Cinturones } from '@/components/Cinturones';
+import { ElegirArtes } from '@/components/ElegirArtes';
 import { Filtros, type GrupoFiltro } from '@/components/Filtros';
 import { LogoClub } from '@/components/LogoClub';
 import { POR_PAGINA, Paginacion } from '@/components/Paginacion';
@@ -24,7 +25,7 @@ interface RosterItem {
   email: string;
   phone: string | null;
   avatarUrl: string | null;
-  belt: string | null;
+  belts: Cinturon[];
   qr: string;
   status: string | null;
   venceEl: string | null;
@@ -72,7 +73,13 @@ interface Attendance {
  * Cómo se mira el roster cuando nadie ha tocado nada: el club entero, por
  * nombre. Es también a lo que vuelve «Quitar todos».
  */
-const FILTROS_INICIALES = { clase: '', estado: '', cinturon: '', orden: 'nombre' };
+const FILTROS_INICIALES = {
+  clase: '',
+  estado: '',
+  arte: '',
+  cinturon: '',
+  orden: 'nombre',
+};
 
 /** Los órdenes que entiende `GET /memberships` (ver `lib/filtros.ts` en la API). */
 const ORDENES = [
@@ -95,13 +102,13 @@ const ESTADOS = ['al_dia', 'por_vencer', 'vencido', 'sin_plan'];
  * siempre y no se le dice nada a nadie, porque no ha pasado nada.
  *
  * La CLASE no se comprueba aquí: cuáles existen se sabe cuando llegan las del
- * club, y de eso se encarga un efecto más abajo.
+ * club, y de eso se encarga un efecto más abajo. Del arte y del cinturón, que
+ * también son del club, se encarga `useFiltrosDeCinturon`.
  */
 function normalizar(f: typeof FILTROS_INICIALES): typeof FILTROS_INICIALES {
   return {
-    clase: f.clase,
+    ...f,
     estado: ESTADOS.includes(f.estado) ? f.estado : '',
-    cinturon: cinturonPorNombre(f.cinturon) ? f.cinturon : '',
     orden: ORDENES.includes(f.orden) ? f.orden : 'nombre',
   };
 }
@@ -111,8 +118,12 @@ export default function Panel() {
   const { t, idioma } = useI18n();
   const { user, club, cargando: cargandoSesion, esStaff, refrescar } = useAuth();
   const esMaestro = user?.role === 'owner' || user?.isSuperAdmin;
+  const { artes } = useArtes();
+  /** Un club recién nacido todavía no ha dicho qué enseña. */
+  const faltanArtes = Boolean(esMaestro && club && artes.length === 0);
 
-  const [editandoLogo, setEditandoLogo] = useState(false);
+  /** Lo del club que se cambia aquí, cuando no hay portal: el escudo o las artes. */
+  const [ajuste, setAjuste] = useState<'logo' | 'artes' | null>(null);
   const [roster, setRoster] = useState<RosterItem[]>([]);
   const [totalRoster, setTotalRoster] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -137,6 +148,7 @@ export default function Panel() {
     user?.id,
     normalizar,
   );
+  const { art, grade, usaCinturones, ...deCinturon } = useFiltrosDeCinturon(filtros, cambiar);
   /** Solo para fallos al CARGAR el panel; lo demás va por la nube flotante. */
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
@@ -154,7 +166,8 @@ export default function Panel() {
             ...(buscado ? { q: buscado } : {}),
             ...(filtros.clase ? { groupId: filtros.clase } : {}),
             ...(filtros.estado ? { estado: filtros.estado } : {}),
-            ...(filtros.cinturon ? { belt: filtros.cinturon } : {}),
+            art,
+            grade,
             orden: filtros.orden,
           },
         }),
@@ -174,7 +187,7 @@ export default function Panel() {
     } finally {
       setCargando(false);
     }
-  }, [offset, buscado, filtros, t]);
+  }, [offset, buscado, filtros, art, grade, t]);
 
   useEffect(() => {
     setOffset(0); // buscar o cambiar un filtro empieza por el principio
@@ -228,7 +241,7 @@ export default function Panel() {
   async function guardarLogo(logoUrl: string | null) {
     await api.patch('/mi-club', { logoUrl });
     await refrescar();
-    setEditandoLogo(false);
+    setAjuste(null);
     avisoOk(t('logo.guardado'));
   }
 
@@ -279,8 +292,8 @@ export default function Panel() {
    *
    * El estado de cobro va como fichas y no como desplegable a propósito: es el
    * filtro que se usa todos los días —«¿quién debe?»— y verlo abierto ahorra
-   * dos toques cada vez. Los cinturones son once y las clases pueden ser
-   * cuatro: esos sí van plegados.
+   * dos toques cada vez. Los cinturones son once o veinte y las clases pueden
+   * ser cuatro: esos sí van plegados.
    */
   const grupos: GrupoFiltro[] = [
     {
@@ -316,21 +329,7 @@ export default function Panel() {
           },
         ]
       : []),
-    {
-      clave: 'cinturon',
-      etiqueta: t('comun.cinturon'),
-      valor: filtros.cinturon,
-      onChange: (v) => cambiar({ cinturon: v }),
-      tipo: 'menu',
-      opciones: [
-        { valor: '', etiqueta: t('filtros.todosCinturones') },
-        ...CINTURONES.map((c) => ({
-          valor: c.nombre,
-          etiqueta: c.nombre,
-          punto: fondoCinturon(c),
-        })),
-      ],
-    },
+    ...deCinturon.grupos,
     {
       clave: 'orden',
       etiqueta: t('filtros.orden'),
@@ -342,8 +341,7 @@ export default function Panel() {
         { valor: 'nombre', etiqueta: t('orden.nombre') },
         { valor: 'nombre_desc', etiqueta: t('orden.nombre_desc') },
         { valor: 'vence', etiqueta: t('orden.vence') },
-        { valor: 'cinturon_desc', etiqueta: t('orden.cinturon_desc') },
-        { valor: 'cinturon', etiqueta: t('orden.cinturon') },
+        ...deCinturon.ordenes,
         { valor: 'reciente', etiqueta: t('orden.reciente') },
       ],
     },
@@ -382,15 +380,27 @@ export default function Panel() {
               en la ficha del club del portal, que es de donde lo leen también
               Campeonatos y Academy. Con un botón a cada lado, el mismo club
               acababa con dos escudos distintos según por qué puerta se entrara.
-              El club que usa Membresías por su cuenta lo sigue teniendo aquí. */}
-          {esMaestro && !club?.enElEcosistema && (
-            <button
-              className="btn btn-outline btn-sm"
-              onClick={() => setEditandoLogo((v) => !v)}
-              aria-expanded={editandoLogo}
-            >
-              {club?.logoUrl ? t('logo.cambiar') : t('logo.poner')}
-            </button>
+              El club que usa Membresías por su cuenta lo sigue teniendo aquí, y
+              con las artes que enseña pasa lo mismo. */}
+          {esMaestro && club && !club.enElEcosistema && (
+            <>
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => setAjuste(ajuste === 'logo' ? null : 'logo')}
+                aria-expanded={ajuste === 'logo'}
+              >
+                {club.logoUrl ? t('logo.cambiar') : t('logo.poner')}
+              </button>
+              {!faltanArtes && (
+                <button
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setAjuste(ajuste === 'artes' ? null : 'artes')}
+                  aria-expanded={ajuste === 'artes'}
+                >
+                  {t('artes.boton')}
+                </button>
+              )}
+            </>
           )}
           <Link href="/estadisticas" className="btn btn-outline btn-sm">
             📊 {t('menu.estadisticas')}
@@ -405,7 +415,7 @@ export default function Panel() {
         </div>
       </header>
 
-      {editandoLogo && esMaestro && !club?.enElEcosistema && (
+      {ajuste === 'logo' && (
         <div className="card" style={{ padding: '1rem', marginBottom: '1rem' }}>
           <h2 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.7rem' }}>
             {t('logo.titulo')}
@@ -417,6 +427,9 @@ export default function Panel() {
             onCambiar={guardarLogo}
           />
         </div>
+      )}
+      {(ajuste === 'artes' || faltanArtes) && (
+        <ElegirArtes alGuardar={() => setAjuste(null)} />
       )}
 
       {/* Solo un fallo al CARGAR el panel se queda escrito aquí; el resultado
@@ -578,7 +591,7 @@ export default function Panel() {
           <thead>
             <tr>
               <th>{t('panel.alumnos')}</th>
-              <th>{t('comun.cinturon')}</th>
+              {usaCinturones && <th>{t('comun.cinturon')}</th>}
               <th>{t('comun.estado')}</th>
               <th>
                 {t('panel.vence')} / {t('panel.clases')}
@@ -589,7 +602,7 @@ export default function Panel() {
           <tbody>
             {roster.length === 0 && (
               <tr data-vacio>
-                <td colSpan={5} className="muted" style={{ padding: '1rem' }}>
+                <td colSpan={usaCinturones ? 5 : 4} className="muted" style={{ padding: '1rem' }}>
                   {buscado ? t('pag.sinResultados') : t('panel.sinAlumnos')}
                 </td>
               </tr>
@@ -619,9 +632,11 @@ export default function Panel() {
                     </div>
                   </div>
                 </td>
-                <td data-etq={t('comun.cinturon')}>
-                  <Cinturon nombre={a.belt} />
-                </td>
+                {usaCinturones && (
+                  <td data-etq={t('comun.cinturon')}>
+                    <Cinturones belts={a.belts} />
+                  </td>
+                )}
                 <td data-etq={t('comun.estado')}>
                   <span className={claseEstado(a.estado)}>{t(claveEstado(a.estado))}</span>
                 </td>

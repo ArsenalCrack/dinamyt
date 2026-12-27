@@ -45,7 +45,7 @@ export const CAMPOS_DE_LA_PERSONA = [
   'email',
   'phone',
   'avatarUrl',
-  'belt',
+  'belts',
   // «Desde cuándo entrena» vive en `user_disciplines.since` del portal, junto
   // al cinturón: es la misma fila y el mismo gesto del maestro. Se editaba
   // aquí —donde se imprime el carnet— y eso obligaba a acordarse de que ESE

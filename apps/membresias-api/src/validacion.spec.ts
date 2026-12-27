@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll } from 'vitest';
-import { crearEscenario, type Escenario } from './testing/escenario';
+import { crearEscenario, gradoDe, type Escenario } from './testing/escenario';
 import { LIMITES } from './lib/validacion';
 
 /**
@@ -127,7 +127,7 @@ describe('membresias-api — límites de los campos', () => {
     expect(r.json().phone).toBe('+57 (300) 123-4567');
   });
 
-  it('un cinturón fuera del catálogo se rechaza; uno del catálogo se normaliza', async () => {
+  it('un cinturón que no es de la lista del club se rechaza', async () => {
     const malo = await e.app.inject({
       method: 'POST',
       url: '/users',
@@ -136,7 +136,7 @@ describe('membresias-api — límites de los campos', () => {
         email: 'cinturon@club.com',
         fullName: 'Alumno Cinturón',
         password: 'Prueba1234',
-        belt: 'Morado',
+        belts: [{ art: 'hapkido', gradeId: gradoDe('taekwondo', '1.º dan') }],
       },
     });
     expect(malo.statusCode).toBe(422);
@@ -149,11 +149,11 @@ describe('membresias-api — límites de los campos', () => {
         email: 'cinturon@club.com',
         fullName: 'Alumno Cinturón',
         password: 'Prueba1234',
-        belt: 'negro',
+        belts: [{ art: 'hapkido', gradeId: gradoDe('hapkido', 'Negro') }],
       },
     });
     expect(bueno.statusCode).toBe(201);
-    expect(bueno.json().belt).toBe('Negro');
+    expect(bueno.json().belts).toMatchObject([{ art: 'hapkido', name: 'Negro' }]);
   });
 
   // ── El nombre y el correo con los que nace la cuenta ──────────────────────

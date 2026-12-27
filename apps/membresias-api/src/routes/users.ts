@@ -21,7 +21,15 @@ import {
   direccionFoto,
   imagenGuardada,
 } from '../lib/imagenes';
-import { cinturon } from '../lib/cinturones';
+import { artesDe } from '../lib/artes';
+import {
+  alDia,
+  cambiosDeCinturon,
+  cinturonesDe,
+  cinturonesDelPortal,
+  guardarCinturones,
+  type Cinturon,
+} from '../lib/cinturones';
 import {
   camposVetados,
   enElEcosistema,
@@ -29,7 +37,14 @@ import {
   mensajeSoloEnElPortal,
 } from '../lib/ecosistema';
 import { leerPagina, patron } from '../lib/paginacion';
-import { ACCESOS, ORDENES, deEsteClub, opcion, ordenDeGente } from '../lib/filtros';
+import {
+  ACCESOS,
+  ORDENES,
+  deEsteClub,
+  opcion,
+  ordenDeGente,
+  porCinturon,
+} from '../lib/filtros';
 import { todayStr } from '../lib/billing';
 import {
   altaEnDinamyt,
@@ -79,7 +94,6 @@ interface FilaVista {
   fullName: string;
   phone: string | null;
   avatarUrl: string | null;
-  belt: string | null;
   trainsSince?: string | null;
   birthDate?: string | null;
   carnetEmitidoEl?: string | null;
@@ -95,14 +109,15 @@ interface FilaVista {
   updatedAt?: Date | null;
 }
 
-function vista(u: FilaVista) {
+function vista(u: FilaVista, belts: Cinturon[]) {
   return {
     id: u.id,
     email: u.email,
     fullName: u.fullName,
     phone: u.phone,
     avatarUrl: direccionFoto(u),
-    belt: u.belt,
+    /** Uno por arte que entrena, en el orden del club. */
+    belts,
     trainsSince: u.trainsSince ?? null,
     /** Cuándo nació. La pone quien sea una vez; la corrige solo el maestro. */
     birthDate: u.birthDate ?? null,
@@ -140,7 +155,6 @@ const COLUMNAS_VISTA = {
   fullName: users.fullName,
   phone: users.phone,
   avatarUrl: columnaImagenLigera(users.avatarUrl),
-  belt: users.belt,
   trainsSince: users.trainsSince,
   birthDate: users.birthDate,
   carnetEmitidoEl: users.carnetEmitidoEl,
@@ -155,6 +169,12 @@ const COLUMNAS_VISTA = {
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 } as const;
+
+/** La vista de una sola persona, con sus cinturones. */
+async function vistaDe(db: Db, u: typeof users.$inferSelect) {
+  const artes = u.orgId ? await artesDe(db, u.orgId) : [];
+  return vista(u, (await cinturonesDe(db, artes, [u.id])).get(u.id)!);
+}
 
 /** Lo que puede venir en el cuerpo sobre antigüedad, sangre y emergencias. */
 interface CuerpoFicha {
@@ -174,8 +194,8 @@ interface CuerpoFicha {
  * Devuelve solo lo que venía en el cuerpo: `undefined` significa «no lo toques»,
  * que es lo que distingue un PATCH parcial de un borrado accidental.
  */
-function fichaDeSeguridad(body: CuerpoFicha): Campo<Record<string, unknown>> {
-  const cambios: Record<string, unknown> = {};
+function fichaDeSeguridad(body: CuerpoFicha): Campo<CuerpoFicha> {
+  const cambios: CuerpoFicha = {};
 
   if (body.trainsSince !== undefined) {
     // Sin tope por arriba en el pasado: hay maestros con alumnos de los
@@ -387,17 +407,18 @@ export async function usersRoutes(app: FastifyInstance) {
   // buscar solo encontraría a quien ya estuviera descargado, así que el alumno
   // de la página tres sería inencontrable — que es peor que no paginar.
   //
-  // Y por lo mismo, el resto de los filtros —`role`, `belt`, `acceso`— y el
-  // `orden` viajan también hasta aquí: son lo que la pantalla ofrece para
+  // Y por lo mismo, el resto de los filtros —`role`, `art`, `grade`, `acceso`— y
+  // el `orden` viajan también hasta aquí: son lo que la pantalla ofrece para
   // acomodar la lista, y aplicarlos sobre la página ya recortada acomodaría
   // veinticinco personas de doscientas. Ver `lib/filtros.ts`.
   app.get('/users', { preHandler: requireRole(['owner', 'staff']) }, async (req, reply) => {
     const orgId = orgDelRequest(req);
     if (!orgId) return reply.code(400).send({ error: 'Sin club seleccionado.' });
-    const { role, includeInactive, belt, acceso, orden } = req.query as {
+    const { role, includeInactive, art, grade, acceso, orden } = req.query as {
       role?: string;
       includeInactive?: string;
-      belt?: string;
+      art?: string;
+      grade?: string;
       acceso?: string;
       orden?: string;
     };
@@ -434,11 +455,9 @@ export async function usersRoutes(app: FastifyInstance) {
     if (quienes === 'activos') conds.push(eq(users.isActive, true));
     else if (quienes === 'inactivos') conds.push(eq(users.isActive, false));
 
-    // El cinturón se filtra por el nombre EXACTO del catálogo. Uno que no esté
-    // en él no filtra nada: una lista vacía se lee como «este club no tiene
-    // alumnos», y el fallo sería de quien escribió la dirección a mano.
-    const grado = cinturon(belt);
-    if (belt && grado.ok && grado.valor) conds.push(eq(users.belt, grado.valor));
+    const artes = await artesDe(req.db, orgId);
+    const { filtro, arte } = porCinturon(artes, { art, grade });
+    if (filtro) conds.push(filtro);
 
     if (q) {
       const p = patron(q);
@@ -473,7 +492,7 @@ export async function usersRoutes(app: FastifyInstance) {
         .select(COLUMNAS_VISTA)
         .from(users)
         .where(donde)
-        .orderBy(...ordenDeGente(opcion(orden, ORDENES, 'nombre')))
+        .orderBy(...ordenDeGente(opcion(orden, ORDENES, 'nombre'), arte))
         .limit(limit)
         .offset(offset),
       req.db.select({ n: sql<number>`count(*)::int` }).from(users).where(donde),
@@ -486,8 +505,13 @@ export async function usersRoutes(app: FastifyInstance) {
         .from(users)
         .where(delClubSinElMaestro),
     ]);
+    const cinturones = await cinturonesDe(
+      req.db,
+      artes,
+      filas.map((f) => f.id),
+    );
     return {
-      items: filas.map(vista),
+      items: filas.map((f) => vista(f, cinturones.get(f.id)!)),
       total: cuenta?.n ?? 0,
       resumen: { alumnos: resumen?.alumnos ?? 0 },
     };
@@ -504,7 +528,7 @@ export async function usersRoutes(app: FastifyInstance) {
       role?: string;
       phone?: string;
       avatarUrl?: string;
-      belt?: string;
+      belts?: unknown;
       trainsSince?: string | null;
       birthDate?: string | null;
       groupId?: string | null;
@@ -520,8 +544,9 @@ export async function usersRoutes(app: FastifyInstance) {
     if (!nombre.ok) return reply.code(422).send({ error: nombre.error });
     const tel = telefono(body.phone);
     if (!tel.ok) return reply.code(422).send({ error: tel.error });
-    const grado = cinturon(body.belt);
-    if (!grado.ok) return reply.code(422).send({ error: grado.error });
+    const artes = await artesDe(req.db, orgId);
+    const belts = cambiosDeCinturon(artes, body.belts);
+    if (!belts.ok) return reply.code(422).send({ error: belts.error });
     const retrato = imagenGuardada(body.avatarUrl, 'La foto');
     if (!retrato.ok) return reply.code(422).send({ error: retrato.error });
     const ficha = fichaDeSeguridad(body);
@@ -559,6 +584,7 @@ export async function usersRoutes(app: FastifyInstance) {
     // falla, aquí no se crea nada y el maestro ve el motivo que dio DINAMYT.
     let ecoSub: string | null = null;
     let invitacion: AltaHecha['invitacion'] = null;
+    let cinturones = belts.valor;
     if (federada) {
       const [club] = await db
         .select({ ecoOrgId: orgs.ecoOrgId })
@@ -572,6 +598,13 @@ export async function usersRoutes(app: FastifyInstance) {
             'crear la cuenta allí. Avísale al administrador del ecosistema.',
         });
       }
+      // Con su cuenta de allí: el `sub` de esta sesión es su ficha de aquí, y el
+      // portal no conoce a nadie con ese id.
+      const [yo] = await db
+        .select({ ecoSub: users.ecoSub })
+        .from(users)
+        .where(eq(users.id, req.user!.sub))
+        .limit(1);
       try {
         const alta = await altaEnDinamyt({
           ecoOrgId: club.ecoOrgId,
@@ -579,10 +612,19 @@ export async function usersRoutes(app: FastifyInstance) {
           fullName: nombre.valor,
           phone: tel.valor,
           role: rol,
-          invitadoPor: req.user!.sub,
+          belts: cinturones.flatMap((c) =>
+            'remove' in c ? [] : [{ art: c.art, gradeId: c.gradeId }],
+          ),
+          trainsSince: ficha.valor.trainsSince,
+          invitadoPor: yo?.ecoSub ?? null,
         });
         ecoSub = alta.ecoSub;
         invitacion = alta.invitacion;
+        // Quien ya tenía cuenta puede traer cinturones de antes: manda lo que
+        // quedó en el portal, no solo lo que se acaba de escribir aquí.
+        const deAlla = cinturonesDelPortal(alta.belts);
+        if (deAlla.ok) cinturones = deAlla.valor.map((c) => alDia(artes, c));
+        if (alta.trainsSince) ficha.valor.trainsSince = alta.trainsSince;
       } catch (e) {
         req.log.warn({ err: e, email }, 'no se pudo crear la cuenta en DINAMYT');
         return reply.code(502).send({
@@ -593,29 +635,46 @@ export async function usersRoutes(app: FastifyInstance) {
       }
     }
 
-    const [creado] = await db
+    const datos = {
+      fullName: nombre.valor,
+      phone: tel.valor,
+      avatarUrl: retrato.valor,
+      ...ficha.valor,
+      birthDate: nacimiento.valor,
+      role: rol,
+      // Su carnet se expide hoy. Va explícito y no por el DEFAULT de la
+      // columna porque `CURRENT_DATE` es el día del servidor de base de
+      // datos, que en producción va en UTC: quien se dio de alta a las siete
+      // de la tarde en Colombia estrenaría un carnet fechado mañana.
+      carnetEmitidoEl: todayStr(),
+      createdById: req.user!.sub,
+    };
+    let [creado] = await db
       .insert(users)
       .values({
+        ...datos,
         email,
-        fullName: nombre.valor,
         // Sin contraseña propia cuando hay portal: la suya vive allí.
         passwordHash: federada ? null : await hashPassword(body.password!),
         ecoSub,
-        phone: tel.valor,
-        avatarUrl: retrato.valor,
-        belt: grado.valor,
-        ...ficha.valor,
-        birthDate: nacimiento.valor,
-        role: rol,
         orgId,
-        // Su carnet se expide hoy. Va explícito y no por el DEFAULT de la
-        // columna porque `CURRENT_DATE` es el día del servidor de base de
-        // datos, que en producción va en UTC: quien se dio de alta a las siete
-        // de la tarde en Colombia estrenaría un carnet fechado mañana.
-        carnetEmitidoEl: todayStr(),
-        createdById: req.user!.sub,
       })
+      .onConflictDoNothing()
       .returning();
+    // El portal avisa del alta por su lado (`/sync/pertenencia`), y ese aviso
+    // puede llegar antes que esta línea y crear la ficha. Es la misma persona:
+    // se completa con lo que escribió su maestro.
+    if (!creado && ecoSub) {
+      [creado] = await db
+        .update(users)
+        .set({ ...datos, updatedAt: new Date() })
+        .where(and(eq(users.ecoSub, ecoSub), eq(users.orgId, orgId)))
+        .returning();
+    }
+    if (!creado) {
+      return reply.code(409).send({ error: `El correo '${email}' ya está registrado.` });
+    }
+    await guardarCinturones(db, creado.id, cinturones);
 
     // El alumno estrena membresía en el mismo gesto, y con ella su PIN de
     // check-in. Antes la membresía nacía al asignarle plan o al marcarle la
@@ -655,7 +714,7 @@ export async function usersRoutes(app: FastifyInstance) {
     // El enlace viaja de vuelta para que el maestro pueda pasárselo por
     // WhatsApp cuando el correo no salió. Es la misma muleta que el portal
     // (§3 de OPERAR): con el correo funcionando, quien inscribe no ve la llave.
-    return reply.code(201).send({ ...vista(creado), invitacion });
+    return reply.code(201).send({ ...(await vistaDe(db, creado)), invitacion });
   });
 
   // ── GET /users/:id — perfil ───────────────────────────────────────────────
@@ -666,7 +725,7 @@ export async function usersRoutes(app: FastifyInstance) {
 
     if (id === req.user!.sub) {
       const [yo] = await db.select().from(users).where(eq(users.id, id)).limit(1);
-      return yo ? vista(yo) : reply.code(404).send({ error: 'No encontrado.' });
+      return yo ? vistaDe(db, yo) : reply.code(404).send({ error: 'No encontrado.' });
     }
 
     const rol = req.user!.role_membresias;
@@ -676,7 +735,7 @@ export async function usersRoutes(app: FastifyInstance) {
     const orgId = orgDelRequest(req);
     if (!orgId) return reply.code(404).send({ error: 'No encontrado.' });
     const u = await delClub(db, orgId, id);
-    return u ? vista(u) : reply.code(404).send({ error: 'No encontrado.' });
+    return u ? vistaDe(db, u) : reply.code(404).send({ error: 'No encontrado.' });
   });
 
   // ── PATCH /users/:id — editar a alguien de mi club ────────────────────────
@@ -698,7 +757,7 @@ export async function usersRoutes(app: FastifyInstance) {
         email?: string;
         phone?: string | null;
         avatarUrl?: string | null;
-        belt?: string | null;
+        belts?: unknown;
         birthDate?: string | null;
         role?: string;
         isActive?: boolean;
@@ -749,11 +808,8 @@ export async function usersRoutes(app: FastifyInstance) {
         if (!retrato.ok) return reply.code(422).send({ error: retrato.error });
         cambios.avatarUrl = retrato.valor;
       }
-      if (body.belt !== undefined) {
-        const grado = cinturon(body.belt);
-        if (!grado.ok) return reply.code(422).send({ error: grado.error });
-        cambios.belt = grado.valor;
-      }
+      const belts = cambiosDeCinturon(await artesDe(db, orgId), body.belts);
+      if (!belts.ok) return reply.code(422).send({ error: belts.error });
 
       // La fecha de nacimiento la corrige el MAESTRO, no el auxiliar.
       //
@@ -808,13 +864,14 @@ export async function usersRoutes(app: FastifyInstance) {
       }
 
       const [upd] = await db.update(users).set(cambios).where(eq(users.id, u.id)).returning();
+      await guardarCinturones(db, u.id, belts.valor);
       // Si lo que cambió fue el acceso, el portal tiene que enterarse: es lo
       // que decide si le sigue enseñando a esa persona su botón de «Entrar a
       // Membresías», que hasta ahora la mandaba a un 403 sin explicación.
       if (body.isActive !== undefined && Boolean(body.isActive) !== u.isActive) {
         await avisarAcceso(db, req.log, upd, Boolean(body.isActive));
       }
-      return vista(upd);
+      return vistaDe(db, upd);
     },
   );
 
@@ -846,7 +903,7 @@ export async function usersRoutes(app: FastifyInstance) {
       .set({ carnetEmitidoEl: todayStr(), updatedAt: new Date() })
       .where(eq(users.id, u.id))
       .returning();
-    return vista(upd);
+    return vistaDe(db, upd);
   });
 
   // ── GET /users/:id/foto — la foto, en binario y cacheada ─────────────────

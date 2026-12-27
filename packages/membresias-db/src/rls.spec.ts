@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { createTestDb } from './testing';
-import { orgs, users, memberships, plans } from './schema';
+import { orgs, users, memberships, plans, userBelts } from './schema';
 import { conContexto } from './contexto';
 import type { Db } from './client';
 
@@ -74,7 +74,12 @@ async function sembrarDosClubes(db: Db) {
     .values({ orgId: clubA.id, userId: usuarioA.id, currentPlanId: planA.id });
   await db.insert(memberships).values({ orgId: clubB.id, userId: usuarioB.id });
 
-  return { clubA, clubB };
+  await db.insert(userBelts).values([
+    { userId: usuarioA.id, art: 'hapkido', name: 'Azul' },
+    { userId: usuarioB.id, art: 'hapkido', name: 'Rojo' },
+  ]);
+
+  return { clubA, clubB, usuarioB };
 }
 
 describe('RLS por club', () => {
@@ -106,6 +111,28 @@ describe('RLS por club', () => {
 
     expect(filas).toHaveLength(1);
     expect(filas[0].orgId).toBe(clubB.id);
+  });
+
+  it('los cinturones del otro club ni se ven ni se escriben', async () => {
+    const db = (await createTestDb()) as unknown as Db;
+    const { clubA, usuarioB } = await sembrarDosClubes(db);
+    await comoRolNormal(db);
+
+    // La tabla no lleva `org_id`: la regla pasa por la persona.
+    const { vistos, tocados } = await conContexto(db, { orgId: clubA.id }, async (tx) => {
+      await tx.execute(sql.raw(`SET LOCAL ROLE ${ROL}`));
+      return {
+        vistos: await tx.select({ name: userBelts.name }).from(userBelts),
+        tocados: await tx
+          .update(userBelts)
+          .set({ name: 'Negro' })
+          .where(eq(userBelts.userId, usuarioB.id))
+          .returning(),
+      };
+    });
+
+    expect(vistos).toEqual([{ name: 'Azul' }]);
+    expect(tocados).toEqual([]);
   });
 
   it('no se puede escribir una fila en el club de otro', async () => {

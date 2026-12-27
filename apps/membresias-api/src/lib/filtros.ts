@@ -1,7 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
-import { users } from '@dinamyt/membresias-db';
-import { CINTURONES } from './cinturones';
+import { userBelts, users, type Arte } from '@dinamyt/membresias-db';
 import type { EstadoMembresia } from './billing';
 
 /**
@@ -109,43 +108,54 @@ export function fueraDeLista(columna: PgColumn, ids: string[]): SQL {
 }
 
 /**
- * El cinturón, como número, para poder ordenar por grado.
+ * Los filtros por arte (`?art=`, su slug) y por cinturón (`?grade=`, el id del
+ * grado), y por qué arte se ordena cuando se pide el orden por cinturón: el que
+ * se esté filtrando o, sin filtro, el primero del club que use cinturones.
  *
- * La columna guarda el NOMBRE («Verde/Azul»), así que ordenarla como texto pone
- * a los amarillos entre los azules. Esto la traduce al puesto que ocupa en el
- * catálogo, que es el orden que el maestro tiene en la cabeza.
- *
- * El índice se escribe crudo (`sql.raw`) a propósito: como parámetro,
- * PostgreSQL no sabe de qué tipo es dentro de un `case` y responde «could not
- * determine data type». El valor no viene de fuera —es la posición en una lista
- * nuestra—, así que no hay nada que inyectar.
- *
- * Quien no tiene grado vale −1: sin cinturón va antes que el blanco subiendo y
- * al final bajando, que es donde se le espera en las dos direcciones.
+ * Lo que no sea de este club no filtra nada: una lista vacía se leería como
+ * «este club no tiene alumnos».
  */
-function escalaCinturon(): SQL {
-  const casos = CINTURONES.map(
-    (c, i) => sql`when ${users.belt} = ${c} then ${sql.raw(String(i))}`,
-  );
-  return sql`case ${sql.join(casos, sql` `)} else ${sql.raw('-1')} end`;
+export function porCinturon(
+  artes: Arte[],
+  { art, grade }: { art?: string; grade?: string },
+): { filtro?: SQL; arte: string | null } {
+  const conLista = artes.filter((a) => a.grades);
+  const delGrado = conLista.find((a) => a.grades!.some((g) => g.id === grade));
+  const arte = delGrado ?? artes.find((a) => a.slug === art);
+  if (!arte) return { arte: conLista[0]?.slug ?? null };
+  return {
+    filtro: sql`exists (select 1 from ${userBelts}
+      where ${userBelts.userId} = ${users.id} and ${userBelts.art} = ${arte.slug}
+        ${delGrado ? sql`and ${userBelts.gradeId} = ${grade}` : sql``})`,
+    arte: arte.slug,
+  };
 }
 
 /**
- * El `ORDER BY` de un listado de gente.
+ * El puesto de su cinturón en un arte. Sin cinturón vale −1: va antes que el
+ * primero subiendo y al final bajando.
+ */
+const puestoEn = (arte: string): SQL =>
+  sql`coalesce((select ${userBelts.sortOrder} from ${userBelts}
+    where ${userBelts.userId} = ${users.id} and ${userBelts.art} = ${arte}), -1)`;
+
+/**
+ * El `ORDER BY` de un listado de gente. `arte` es el de `porCinturon`; sin
+ * ninguno que use cinturones, ese orden se queda en el del nombre.
  *
  * Siempre acaba en el nombre: dentro del mismo cinturón —o del mismo día de
  * alta— dos personas tienen que salir siempre en el mismo sitio, o al pasar de
  * página la base las baraja y alguna aparece dos veces mientras otra no
  * aparece nunca.
  */
-export function ordenDeGente(orden: Orden): SQL[] {
+export function ordenDeGente(orden: Orden, arte: string | null): SQL[] {
   switch (orden) {
     case 'nombre_desc':
       return [desc(users.fullName)];
     case 'cinturon':
-      return [sql`${escalaCinturon()} asc`, asc(users.fullName)];
+      return [...(arte ? [asc(puestoEn(arte))] : []), asc(users.fullName)];
     case 'cinturon_desc':
-      return [sql`${escalaCinturon()} desc`, asc(users.fullName)];
+      return [...(arte ? [desc(puestoEn(arte))] : []), asc(users.fullName)];
     case 'reciente':
       return [desc(users.createdAt), asc(users.fullName)];
     case 'antiguo':

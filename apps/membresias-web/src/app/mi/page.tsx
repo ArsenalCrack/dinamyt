@@ -9,7 +9,7 @@ import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { claseEstado, claveEstado, fmtFecha, fmtMoneda, hoyISO } from '@/lib/formato';
 import { activarPush } from '@/lib/push';
 import { LIM, TIPOS_SANGRE, enMayusculas, soloTelefono, telefonoValido } from '@/lib/campos';
-import { CINTURONES, fondoCinturon } from '@/lib/cinturones';
+import { fondoCinturon, useArtes } from '@/lib/cinturones';
 import { Avatar } from '@/components/Avatar';
 import { CampoContrasena } from '@/components/CampoContrasena';
 import { CampoFecha } from '@/components/CampoFecha';
@@ -18,7 +18,7 @@ import { LogoClub } from '@/components/LogoClub';
 import { CampoImagen } from '@/components/CampoImagen';
 import { Contador } from '@/components/Contador';
 import { Carnet } from '@/components/Carnet';
-import { Cinturon } from '@/components/Cinturon';
+import { Cinturones } from '@/components/Cinturones';
 import { SelectMenu } from '@/components/SelectMenu';
 import { VerMas } from '@/components/Paginacion';
 import { Cargando } from '@/components/Cargando';
@@ -156,6 +156,11 @@ export default function MiPanel() {
   const router = useRouter();
   const { t, idioma } = useI18n();
   const { user, club, cargando: cargandoSesion, refrescar, esStaff } = useAuth();
+  const { varias, conCinturones } = useArtes();
+  /** Una por arte que entrena. Con una sola en el club, la suya es esa. */
+  const escaleras = conCinturones
+    .map((arte) => ({ arte, suyo: user?.belts.find((b) => b.art === arte.slug) }))
+    .filter(({ suyo }) => suyo || !varias);
   /** Quien firma los carnets del club: el único que puede reexpedirlos. */
   const esMaestro = user?.role === 'owner' || user?.isSuperAdmin;
 
@@ -375,9 +380,11 @@ export default function MiPanel() {
             <p className="muted" style={{ fontSize: '0.78rem', overflowWrap: 'anywhere' }}>
               {user?.fullName}
             </p>
-            <div style={{ marginTop: '0.25rem' }}>
-              <Cinturon nombre={user?.belt} />
-            </div>
+            {conCinturones.length > 0 && (
+              <div style={{ marginTop: '0.25rem' }}>
+                <Cinturones belts={user?.belts} />
+              </div>
+            )}
           </div>
         </div>
         {/* El maestro ya no se lista entre sus alumnos, así que su ficha
@@ -757,36 +764,57 @@ export default function MiPanel() {
       )}
 
       {/* ── Mi grado ──
-          La escalera completa con el suyo encendido. Es lo que un alumno mira
-          cuando lleva meses en el mismo cinturón: dónde está y qué viene.
-          Deliberadamente NO promete cuándo sube: eso lo decide el maestro. */}
-      <div className="card" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
-        <h2 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.3rem' }}>
-          {t('mi.miGrado')}
-        </h2>
-        <p className="display" style={{ fontSize: '1.35rem', marginBottom: '0.8rem' }}>
-          {user?.belt || t('comun.sinCinturon')}
-        </p>
-        <div className="grados" aria-label={t('mi.miGrado')}>
-          {CINTURONES.map((c) => {
-            const esElSuyo = c.nombre.toLowerCase() === (user?.belt ?? '').toLowerCase();
-            return (
-              <span
-                key={c.nombre}
-                className="grado"
-                data-activo={esElSuyo}
-                title={c.nombre}
-                aria-current={esElSuyo ? 'step' : undefined}
+          La escalera completa con el suyo encendido, una por cada arte que
+          entrena. Es lo que un alumno mira cuando lleva meses en el mismo
+          cinturón: dónde está y qué viene. Deliberadamente NO promete cuándo
+          sube: eso lo decide el maestro. */}
+      {conCinturones.length > 0 && (
+        <div className="card" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
+          <h2 style={{ fontSize: '0.95rem', fontWeight: 700, marginBottom: '0.3rem' }}>
+            {t('mi.miGrado')}
+          </h2>
+          {escaleras.length === 0 && (
+            <p className="display" style={{ fontSize: '1.35rem' }}>
+              {t('comun.sinCinturon')}
+            </p>
+          )}
+          {escaleras.map(({ arte, suyo }) => (
+            <div key={arte.slug} style={{ marginBottom: varias ? '0.9rem' : undefined }}>
+              <p className="display" style={{ fontSize: '1.35rem', marginBottom: '0.8rem' }}>
+                {suyo?.name || t('comun.sinCinturon')}
+                {varias && (
+                  <span className="muted" style={{ fontSize: '0.85rem' }}>
+                    {' '}
+                    {arte.name}
+                  </span>
+                )}
+              </p>
+              <div
+                className="grados"
+                aria-label={varias ? `${t('mi.miGrado')} · ${arte.name}` : t('mi.miGrado')}
               >
-                <span className="grado-punto" style={{ background: fondoCinturon(c) }} />
-              </span>
-            );
-          })}
+                {arte.grades!.map((g) => {
+                  const esElSuyo = g.id === suyo?.gradeId;
+                  return (
+                    <span
+                      key={g.id}
+                      className="grado"
+                      data-activo={esElSuyo}
+                      title={g.name}
+                      aria-current={esElSuyo ? 'step' : undefined}
+                    >
+                      <span className="grado-punto" style={{ background: fondoCinturon(g) }} />
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          <p className="muted" style={{ fontSize: '0.72rem', marginTop: '0.6rem' }}>
+            {t('mi.gradoAyuda')}
+          </p>
         </div>
-        <p className="muted" style={{ fontSize: '0.72rem', marginTop: '0.6rem' }}>
-          {t('mi.gradoAyuda')}
-        </p>
-      </div>
+      )}
 
       {/* ── Mi carnet: se imprime y se lleva a clase ── */}
       <div className="card" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
@@ -832,7 +860,7 @@ export default function MiPanel() {
             rol={t(claveRol(user))}
             tipo={t(`carnet.tipo.${user.role}` as ClaveTexto)}
             foto={user.avatarUrl}
-            cinturon={user.belt}
+            belts={user.belts}
             sangre={user.bloodType}
             emergenciaNombre={user.emergencyName}
             emergenciaTelefono={user.emergencyPhone}
