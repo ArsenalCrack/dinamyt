@@ -18,6 +18,7 @@ import {
   orgJoinRequests,
   orgInvitations,
   gradeLists,
+  organizationArts,
 } from '../../db/schema';
 import {
   and,
@@ -37,6 +38,12 @@ import { UsersService } from '../users/users.service';
 import { JwtTokenService } from '../auth/jwt.service';
 import { MailerService } from '../auth/mailer.service';
 import {
+  artesParaFundar,
+  artesReunidas,
+  avisarArtes,
+  cinturonElegido,
+} from '../catalog/artes-de-la-org';
+import {
   espejarAlta,
   espejarBaja,
   espejarClub,
@@ -53,7 +60,7 @@ import {
 import { ROLES_GESTOR, esRolGestor } from '../../common/roles';
 import { patronBusqueda } from '../../common/busqueda';
 import { esReferenciaViva } from '../../common/errores-pg';
-import { normalizarCorreo } from '../../common/validacion';
+import { normalizarCorreo, validarGrado } from '../../common/validacion';
 
 // Quién puede GESTIONAR una organización (editar su ficha, invitar gente,
 // responder invitaciones): el admin, el dueño o el maestro del club. El
@@ -281,7 +288,10 @@ export class OrganizationsService {
     delegationCountry?: string;
     description?: string;
     logoUrl?: string;
+    /** Las artes que enseña, por su id del catálogo. */
+    artIds?: string[];
   }) {
+    const artes = await artesParaFundar(data.artIds);
     const result = await db
       .insert(organizations)
       .values({
@@ -302,8 +312,17 @@ export class OrganizationsService {
         logoUrl: data.logoUrl ?? null,
       })
       .returning();
+    await this.ensenar(result[0].id, artes);
 
     return result[0];
+  }
+
+  /** Las artes con las que nace. Sin elegir lista de cinturones, la hereda. */
+  private async ensenar(orgId: string, artIds: string[]) {
+    if (artIds.length === 0) return;
+    await db
+      .insert(organizationArts)
+      .values(artIds.map((artId) => ({ orgId, artId })));
   }
 
   // ── Listar todas las organizaciones ───────────────────────────────────────
@@ -359,10 +378,32 @@ export class OrganizationsService {
       roleMembresias?: string;
       roleCampeonatos?: string;
       roleAcademy?: string;
+      /** Las artes que va a entrenar, con el id de su cinturón si lo tiene. */
+      belts?: { art: string; gradeId: string | null }[];
+      /** Desde cuándo entrena. Se guarda en esas artes. */
+      trainsSince?: string | null;
     } = {},
   ) {
     // Verificar que la organización existe
     const org = await this.findById(orgId);
+
+    // Antes de crear la cuenta: un cinturón que ya no está en la lista del club
+    // se dice aquí, y no con el alta a medias.
+    const artes = extra.belts?.length ? await artesReunidas([orgId]) : [];
+    const cinturones = (extra.belts ?? []).map(({ art, gradeId }) => {
+      const since = extra.trainsSince;
+      validarGrado({ discipline: art, gradeId, since });
+      return {
+        discipline: art,
+        // Sin cinturón aquí es «no se sabe», no «quítaselo»: quien ya tenía
+        // cuenta puede traer el suyo.
+        ...cinturonElegido(artes, {
+          discipline: art,
+          gradeId: gradeId ?? undefined,
+        }),
+        ...(since && { since }),
+      };
+    });
 
     // Reparto de roles: la organización (federación/liga) agrega jueces y
     // administradores; el club agrega competidores y coaches.
@@ -424,6 +465,10 @@ export class OrganizationsService {
       throw new BadRequestException(
         'El usuario ya es miembro de esta organización.',
       );
+    }
+
+    for (const { discipline, ...grado } of cinturones) {
+      await this.usersService.guardarDisciplina(userId, discipline, grado);
     }
 
     let miembro;
@@ -1526,11 +1571,14 @@ export class OrganizationsService {
       phone?: string;
       logoUrl?: string;
       socialLinks?: string[];
+      /** Las artes que enseña, por su id del catálogo. */
+      artIds?: string[];
     },
   ) {
     if (!data.name?.trim()) {
       throw new BadRequestException('El club necesita un nombre.');
     }
+    const artes = await artesParaFundar(data.artIds);
     const [club] = await db
       .insert(organizations)
       .values({
@@ -1544,6 +1592,7 @@ export class OrganizationsService {
         socialLinks: data.socialLinks?.filter(Boolean) ?? null,
       })
       .returning();
+    await this.ensenar(club.id, artes);
     const [fundador] = await db
       .insert(orgMembers)
       .values({
@@ -1722,6 +1771,8 @@ export class OrganizationsService {
         ),
       );
 
+    // Desde ahora hereda sus listas de cinturones.
+    await avisarArtes(clubId);
     return { ok: true, orgId, clubId };
   }
 
@@ -1749,6 +1800,8 @@ export class OrganizationsService {
       .update(organizations)
       .set({ parentId: null, updatedAt: new Date() })
       .where(eq(organizations.id, clubId));
+    // Las listas de cinturones de la federación ya no le llegan.
+    await avisarArtes(clubId);
     return { ok: true, orgId, clubId };
   }
 
@@ -1837,6 +1890,7 @@ export class OrganizationsService {
         .where(
           and(eq(organizations.id, inv.clubId), isNull(organizations.parentId)),
         );
+      await avisarArtes(inv.clubId);
     }
     return { ok: true, aceptada: aceptar };
   }

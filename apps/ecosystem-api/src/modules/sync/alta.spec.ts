@@ -28,6 +28,9 @@
  */
 
 jest.mock('../../db', () => ({ db: {} }));
+jest.mock('../../common/disciplinas', () => ({
+  cinturonesDelAviso: jest.fn(),
+}));
 
 import {
   BadRequestException,
@@ -36,7 +39,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { SyncController } from './sync.controller';
+import { cinturonesDelAviso } from '../../common/disciplinas';
 import { db } from '../../db';
+import { users } from '../../db/schema';
 import type { OrganizationsService } from '../organizations/organizations.service';
 
 const SECRETO = 'secreto-del-espejo';
@@ -49,6 +54,12 @@ const INVITACION = {
   miembro: { userId: NUEVO },
   cuenta: { creada: true, tieneContrasena: false },
   invitacion: { enlace: 'https://dinamyt.org/poner-contrasena?t=xyz' },
+};
+
+/** Lo que esa persona ya entrena, de otro club. */
+const DE_ANTES = {
+  belts: [{ art: 'judo', gradeId: 'g1', name: '1.º dan' }],
+  trainsSince: '2015-03-01',
 };
 
 /**
@@ -68,13 +79,20 @@ function armar(
   const verbos: string[] = [];
   const llamadas: unknown[][] = [];
 
-  const encadenar = (resolver: () => unknown) => {
+  const encadenar = () => {
+    let tabla: unknown;
     const eslabon: Record<string, unknown> = {};
-    for (const metodo of ['from', 'where', 'limit', 'returning']) {
+    for (const metodo of ['where', 'limit', 'returning']) {
       eslabon[metodo] = () => eslabon;
     }
-    eslabon.then = (fn: (v: unknown) => unknown) =>
-      Promise.resolve(resolver()).then(fn);
+    eslabon.from = (t: unknown) => {
+      tabla = t;
+      return eslabon;
+    };
+    eslabon.then = (fn: (v: unknown) => unknown) => {
+      const club = orgEncontrada ? [{ id: CLUB }] : [];
+      return Promise.resolve(tabla === users ? [{ id: MAESTRO }] : club).then(fn);
+    };
     return eslabon;
   };
 
@@ -82,7 +100,7 @@ function armar(
   for (const verbo of ['select', 'update', 'insert', 'delete']) {
     fake[verbo] = () => {
       verbos.push(verbo);
-      return encadenar(() => (orgEncontrada ? [{ id: CLUB }] : []));
+      return encadenar();
     };
   }
 
@@ -108,6 +126,7 @@ const cuerpo = (extra: Record<string, unknown> = {}) => ({
 describe('POST /sync/alta · Membresías inscribe a alguien en su club', () => {
   let secretoOriginal: string | undefined;
   beforeEach(() => {
+    jest.mocked(cinturonesDelAviso).mockResolvedValue(DE_ANTES as never);
     secretoOriginal = process.env.ECOSYSTEM_SYNC_SECRET;
     process.env.ECOSYSTEM_SYNC_SECRET = SECRETO;
   });
@@ -206,7 +225,7 @@ describe('POST /sync/alta · Membresías inscribe a alguien en su club', () => {
 
   // ── 3 · El alta buena ──────────────────────────────────────────────────────
 
-  it('devuelve el `ecoSub`, que es lo que hace que la ficha nazca enlazada', async () => {
+  it('devuelve el `ecoSub`, que es lo que hace que la ficha nazca enlazada, y sus cinturones', async () => {
     const { controlador } = armar();
 
     const r = await controlador.alta(SECRETO, cuerpo());
@@ -215,7 +234,20 @@ describe('POST /sync/alta · Membresías inscribe a alguien en su club', () => {
       ecoSub: NUEVO,
       cuenta: INVITACION.cuenta,
       invitacion: INVITACION.invitacion,
+      ...DE_ANTES,
     });
+  });
+
+  it('los cinturones que puso el maestro van con la invitación', async () => {
+    const { controlador, llamadas } = armar();
+    const suyos = {
+      belts: [{ art: 'taekwondo', gradeId: 'g2' }],
+      trainsSince: '2024-02-01',
+    };
+
+    await controlador.alta(SECRETO, cuerpo(suyos));
+
+    expect(llamadas[0][4]).toMatchObject(suyos);
   });
 
   it('es la MISMA invitación del maestro: mismo rol, mismo enlace, sin contraseña', async () => {
@@ -310,9 +342,12 @@ describe('POST /sync/alta · Membresías inscribe a alguien en su club', () => {
 
     const r = await controlador.alta(
       SECRETO,
-      cuerpo({ app: 'campeonatos', role: 'juez' }),
+      cuerpo({ app: 'campeonatos', role: 'juez', belts: [{ art: 'judo' }] }),
     );
 
+    // Un juez no trae cinturones, ni se le mandan los suyos a Campeonatos.
+    expect(r).not.toHaveProperty('belts');
+    expect(llamadas[0][4]).not.toHaveProperty('belts');
     expect(r.ecoSub).toBe(NUEVO);
     expect((llamadas[0] as unknown[])[2]).toBe('judge');
   });

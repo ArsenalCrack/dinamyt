@@ -14,10 +14,10 @@
 
 ## Siguiente paso
 
-**La fase 2:** que el club elija sus artes y sus cinturones, casi toda en
-`dinamyt-membresias`. El catálogo (fase 1) está en producción desde el 26 dic
-2026: cómo funciona, en `OPERAR.md` §4.26; lo que su revisión dejó para después,
-en la hoja de ruta (0.7).
+**Desplegar la fase 2**, que está escrita y recorrida en pantalla (26 dic 2026),
+y seguir con la 3. El catálogo (fase 1) ya está en producción: cómo funciona, en
+`OPERAR.md` §4.26; lo que su revisión dejó para después, en la hoja de ruta
+(0.7).
 
 Las referencias de competición y las plantillas de grados están en
 [docs/multiarte/referencias.md](docs/multiarte/referencias.md), con autor,
@@ -70,8 +70,8 @@ se han incorporado sus plantillas ni reglamentos a la aplicación.
 | Fase | Qué | Estado |
 |---|---|---|
 | 1 | El catálogo: artes y listas de cinturones, en el ecosistema | En producción desde el 26 dic 2026 |
-| 2 | Membresías: el club elige sus artes y sus cinturones | La siguiente |
-| 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | Después de la 2; es la más grande |
+| 2 | Membresías: el club elige sus artes y sus cinturones | Escrita y probada; falta desplegarla |
+| 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | La siguiente; es la más grande |
 | 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
 
 ## Dónde estamos (26 dic 2026)
@@ -80,59 +80,35 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 
 | Pieza | Hoy | Dónde |
 |---|---|---|
-| Perfil y ficha del miembro, en el portal | El cinturón se elige de los 11 de hapkido y la disciplina se guarda como `hapkido` | `lib/validacion.ts` (`CINTURONES_GRADO`), `perfil/page.tsx:284`, `mi-organizacion/miembro/[id]/page.tsx:214` |
-| Membresías | Los 11 cinturones de hapkido, en dos constantes (API y web); `users.belt` es una sola columna; el club no tiene arte. El pie dice «DINAMYT Membresías · Hapkido» | `lib/cinturones.ts` (las dos), `packages/membresias-db/src/schema/identidad.ts:105`, `components/PieLegal.tsx:63` |
 | Campeonatos | El reglamento de hapkido, mitad en datos (`seed_categorias.py`: puntos, faltas, rondas, jueces) y mitad en código (`combate_engine.py` repite los topes de faltas; `sockets/combate_ns.py`). Los cinturones de hapkido se convierten en 5 grupos de competencia (BLANCO, PRINCIPIANTE, INTERMEDIO, AVANZADO, NEGRO) | `dinamyt-combat`: `backend/app/models/competidor.py:20-43`, `backend/app/engine/`, `frontend/src/lib/api.ts:1030` |
 | Textos de Campeonatos que dicen hapkido | Descripción, manifiesto, pie, pantalla del juez y encabezado de reportes («Global Hapkido Association»). Hoy son verdad: cambian en la fase 3 | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166`, `backend/app/api/reportes.py:906` |
 | Academy | **Ya es multiarte en su base**: `martial_arts` (con federación), `grades` (orden y `group_name`, el mismo grupo de Campeonatos) y `teacher_martial_arts` | `packages/academy-db/src/schema/artes.ts` |
 
 ## Fase 2 · Membresías
 
-- **Cómo le llega el catálogo:** la lista del club por `/sync/club`, el aviso
-  que ya lleva sus datos, y el cinturón de la persona por `/sync/persona`.
-  **Sola, sin ecosistema**, trae las plantillas dentro y el maestro elige allí.
-  Hoy el catálogo solo lo lee un gestor con sesión: falta una consulta por
-  organización que no pida una persona.
-- **Saber qué artes enseña un club** es mirar si tiene fila en
-  `organization_arts`, no qué lista le toca: sin fila también le toca una, la
-  plantilla en uso.
-- **Un club usa una sola lista por arte.** Copia y ajusta la suya (orden,
-  colores, grados de más o de menos) solo cuando es distinta de la de su
-  federación. La API ya lo admite; falta la pantalla.
-- **Al entrar el maestro dueño de un club sin artes:** «¿Qué artes enseña tu
-  club?» (una o varias), y por cada una, su lista de cinturones (la de su
-  federación, una plantilla o una copia propia). Igual al fundar el club en el
-  portal (`/mi-organizacion`), que es donde nace el club cuando hay
-  ecosistema. En Membresías sola, el club lo crea el super admin
-  (`POST /orgs`) y el paso sale al primer ingreso del maestro.
-- **Los clubes que ya existen** (P6: todos de hapkido GHA) quedaron en hapkido
-  heredando, con la migración de la fase 1: siguen con su lista de siempre. Si
-  para entonces su federación ya publicó la suya, sus fichas cambian de
-  cinturones el día que esto se encienda: avisarle antes.
-- **Un plan de pago cubre todas las artes del club** (P5b). Añadir otra arte
-  al alumno no exige contratar otro plan por ese motivo.
-- **La ficha del alumno:** en qué arte o artes entrena y su cinturón en cada
-  una (P5). `users.belt` pasa a una tabla por arte; `lib/cinturones.ts` (API y
-  web) deja de ser una constante y pasa a ser la lista del club.
-- **El cinturón del alumno apunta al grado del catálogo**, y guarda además el
-  nombre y el puesto que tenía al otorgarlo: editar una lista nunca reescribe
-  la historia. Al migrar se enlazan solo las coincidencias exactas; lo demás
-  conserva su texto para revisarlo. El 26 dic 2026 coincidían todos los
-  cinturones de producción: los de `ecosystem.user_disciplines` (todos de
-  hapkido, uno por persona) y los de `users.belt` en Membresías. Hasta entonces
-  **no se renombran los once grados de hapkido**, que son lo que empareja.
-- **Un club puede no usar cinturones** (lo traía la hoja de ruta): sin lista,
-  el campo desaparece de la ficha y del carnet.
-- **El carnet, los filtros y las estadísticas** con el cinturón de cada arte.
-- **En el portal**, el perfil y la ficha del miembro eligen el cinturón de la
-  lista del club, no de `CINTURONES_GRADO`. Se quita entonces la frase «Por
-  ahora, las fichas de los alumnos siguen con los cinturones de siempre»
-  (`catalog.descripcionOrg`).
-- El pie («DINAMYT Membresías · Hapkido») y los textos, en el mismo cambio.
+Cómo funciona, en `OPERAR.md` §4.27. Se recorrió con las dos versiones a la vez
+y una base ficticia con datos de antes: un club de taekwondo nace, ajusta su
+lista, inscribe a un alumno y su carnet lo imprime; y al de hapkido que ya
+existía solo le cambian el pie (ya no dice «Hapkido») y el cinturón que no está
+en su lista, que antes salía como «—».
 
-**Hecho cuando:** un club de taekwondo nace, elige su lista, da de alta un
-alumno con un cinturón de taekwondo y el carnet lo imprime bien; y un club de
-hapkido que ya existía no nota ninguna diferencia.
+**Para desplegar, seguidas y en este orden** (`OPERAR.md` §1.2):
+
+1. **Membresías**, que entiende el aviso viejo y el nuevo. Migra sola al
+   arrancar (`0023`).
+2. **El ecosistema**, con `pnpm db:migrar` antes de reiniciar (`0026`). Entre uno
+   y otro, el cinturón que se ponga al inscribir en Membresías no llega al
+   portal; lo demás sigue como estaba.
+3. **«Sincronizar ahora»** en `/admin`, para no esperar al reloj de la mañana.
+
+- Si una federación ya publicó su lista ese día, los clubes que heredan cambian
+  de lista: avisarle antes.
+- **Hasta desplegarla no se renombran los once grados de hapkido**: es lo que
+  enlaza los cinturones de antes.
+
+**Una versión después**, cuando nadie vaya a volver atrás, borrar en Membresías
+`users.belt`, que ya no lee nadie, y lo que entiende el aviso viejo
+(`cinturonDeAntes` y el `belt` de `/sync/persona`).
 
 ## Fase 3 · Campeonatos
 

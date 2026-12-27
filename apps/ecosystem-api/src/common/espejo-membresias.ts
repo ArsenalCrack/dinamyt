@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { absolutaMedia } from './almacen-imagenes';
+import { cinturonesDelAviso, type CinturonDelAviso } from './disciplinas';
 import { secretoParaFirmar } from './secreto-sync';
 
 /**
@@ -217,8 +218,9 @@ export function espejarPersona(
     fullName?: string;
     phone?: string | null;
     avatarUrl?: string | null;
-    belt?: string | null;
-    /** Desde cuándo entrena (`user_disciplines.since`). Va impresa en el carnet. */
+    /** Todos sus cinturones, uno por arte: allí se reemplazan enteros. */
+    belts?: CinturonDelAviso[];
+    /** Desde cuándo entrena. Va impresa en el carnet. */
     trainsSince?: Date | string | null;
     birthDate?: Date | string | null;
     bloodType?: string | null;
@@ -242,15 +244,38 @@ export function espejarPersona(
   void avisar('/sync/persona', cuerpo);
 }
 
+/** Un arte del club y sus cinturones, del inicial al más alto. */
+export interface ArteDelAviso {
+  slug: string;
+  name: string;
+  /** `null`: en este arte el club no usa cinturones. */
+  grades:
+    | {
+        id: string;
+        name: string;
+        sortOrder: number;
+        color: string;
+        secondaryColor: string | null;
+        pattern: string;
+      }[]
+    | null;
+}
+
 /** Copia la ficha de un club. `orgId` es su id aquí (`orgs.eco_org_id` allí). */
 export function espejarClub(
   orgId: string,
-  campos: { name?: string; city?: string | null; logoUrl?: string | null },
+  campos: {
+    name?: string;
+    city?: string | null;
+    logoUrl?: string | null;
+    /** Todas las que enseña: allí se reemplazan enteras. */
+    arts?: ArteDelAviso[];
+  },
 ): void {
   const cuerpo: Record<string, unknown> = { ecoOrgId: orgId };
   for (const [k, v] of Object.entries(campos)) {
     if (v === undefined) continue;
-    cuerpo[k] = k === 'logoUrl' ? absolutaMedia(v) : v;
+    cuerpo[k] = k === 'logoUrl' ? absolutaMedia(v as string | null) : v;
   }
   if (Object.keys(cuerpo).length === 1) return;
 
@@ -396,6 +421,9 @@ export function espejarBaja(userId: string, orgId: string): void {
  *
  * Al otro lado no se duplica nada: si ya hay ficha se le devuelve el acceso, y
  * si la hay con ese correo sin enlazar se ata (ver `asegurarFicha`).
+ *
+ * Los cinturones van con ella porque quien entra a un club puede traerlos
+ * puestos de antes. Solo si tiene alguno: un alta no le quita nada a nadie.
  */
 export function espejarAlta(
   userId: string,
@@ -408,15 +436,28 @@ export function espejarAlta(
   },
 ): void {
   if (!datos.rolMembresias || !datos.email) return;
-  void avisar('/sync/pertenencia', {
+  const cuerpo = {
     ecoSub: userId,
     ecoOrgId: orgId,
     activo: true,
     email: datos.email,
     fullName: datos.fullName ?? undefined,
     role: datos.rolMembresias,
-  });
+  };
+  void (async () => {
+    // Si no se pueden leer, el alta sale igual: importa más que la persona esté.
+    const { belts, trainsSince } = espejoConfigurado()
+      ? await cinturonesDelAviso(userId).catch(() => SIN_CINTURONES)
+      : SIN_CINTURONES;
+    await avisar('/sync/pertenencia', {
+      ...cuerpo,
+      ...(belts.length > 0 && { belts }),
+      ...(trainsSince && { trainsSince }),
+    });
+  })();
 }
+
+const SIN_CINTURONES = { belts: [], trainsSince: null };
 
 /**
  * Dice si el club puede operar en Membresías, según su plan.
@@ -490,6 +531,8 @@ export function espejarPlan(
     city?: string | null;
     country?: string | null;
     logoUrl?: string | null;
+    /** Las que enseña: con ellas nace el club allí, y cada mañana se reponen. */
+    arts?: ArteDelAviso[];
   },
 ): Promise<Respuesta | null> {
   return avisar('/sync/plan', {
@@ -501,6 +544,7 @@ export function espejarPlan(
           city: datos.city ?? null,
           country: datos.country ?? null,
           logoUrl: absolutaMedia(datos.logoUrl) ?? null,
+          arts: datos.arts,
         }
       : {}),
   });

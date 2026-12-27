@@ -18,6 +18,7 @@ import { padresDe } from '../../common/apps-de-la-org';
 import { cadenasDeMando } from '../../common/jerarquia';
 import type { JwtPayload } from '../auth/jwt.service';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { avisarArtes, eleccionesDe } from './artes-de-la-org';
 import {
   catalogUuid,
   validateCopy,
@@ -28,14 +29,11 @@ import {
 } from './catalog.validation';
 import { listaQueRige } from './lista-que-rige';
 
-type Connection = Pick<typeof db, 'select' | 'insert' | 'update'>;
+type Connection = Pick<typeof db, 'select' | 'insert' | 'update' | 'delete'>;
 type Pase = Pick<JwtPayload, 'sub' | 'is_super_admin'>;
 type Art = typeof martialArts.$inferSelect;
 type List = typeof gradeLists.$inferSelect;
 type ListWithGrades = List & { grades: (typeof grades.$inferSelect)[] };
-
-/** Los tipos de organización que publican una lista para otras. */
-const PUBLICAN = ['FEDERATION', 'LEAGUE'];
 
 @Injectable()
 export class CatalogService {
@@ -164,31 +162,26 @@ export class CatalogService {
     return { arts, lists, selections: await this.selections(db, chain, arts) };
   }
 
-  /** Qué lista usa en cada arte la primera organización de la cadena. */
+  /** Qué eligió en cada arte la primera organización de la cadena. */
   private async selections(
     connection: Connection,
     chain: readonly string[],
     arts: readonly Art[],
   ) {
-    const rows = await connection
-      .select({
-        orgId: organizationArts.orgId,
-        artId: organizationArts.artId,
-        selectionMode: organizationArts.selectionMode,
-        gradeListId: organizationArts.gradeListId,
-        ownerOrgId: gradeLists.ownerOrgId,
-      })
-      .from(organizationArts)
-      .leftJoin(gradeLists, eq(gradeLists.id, organizationArts.gradeListId))
-      .where(inArray(organizationArts.orgId, [...chain]));
-    return arts.map((art) => ({
-      artId: art.id,
-      resolvedListId: listaQueRige(
-        chain,
-        rows.filter((row) => row.artId === art.id),
-        art.defaultListId,
-      ),
-    }));
+    const [orgId, ...ancestors] = chain;
+    const rows = await eleccionesDe(connection, chain);
+    return arts.map((art) => {
+      const ofArt = rows.filter((row) => row.artId === art.id);
+      return {
+        artId: art.id,
+        /** `null`: no enseña este arte. */
+        selectionMode:
+          ofArt.find((row) => row.orgId === orgId)?.selectionMode ?? null,
+        resolvedListId: listaQueRige(chain, ofArt, art.defaultListId),
+        /** La que le tocaría sin elegir ninguna. */
+        inheritedListId: listaQueRige(ancestors, ofArt, art.defaultListId),
+      };
+    });
   }
 
   private checkCompetitionGroups(art: Art, input: ListInput) {
@@ -202,14 +195,9 @@ export class CatalogService {
     }
   }
 
-  /** Lo que publica una federación o una liga pasa a ser lo que usa. */
+  /** Lo que publica una organización pasa a ser lo que usa. */
   private async selectPublishedList(connection: Connection, list: List) {
     if (!list.ownerOrgId || !list.isPublished) return;
-    const [org] = await connection
-      .select({ type: organizations.type })
-      .from(organizations)
-      .where(eq(organizations.id, list.ownerOrgId));
-    if (!PUBLICAN.includes(org.type)) return;
     await this.choose(connection, list.ownerOrgId, list.artId, {
       selectionMode: 'list',
       gradeListId: list.id,
@@ -234,7 +222,7 @@ export class CatalogService {
   async createList(user: Pase, value: unknown) {
     const input = validateList(value, 'create');
     await this.owner(user, input.ownerOrgId);
-    return db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       const art = await this.activeArt(tx, input.artId);
       this.checkCompetitionGroups(art, input);
       const { grades: items, ...metadata } = input;
@@ -246,6 +234,10 @@ export class CatalogService {
       await this.selectPublishedList(tx, list);
       return (await this.loadLists(tx, eq(gradeLists.id, list.id)))[0];
     });
+    // Una plantilla recién creada no la usa nadie: se elige aparte.
+    if (created.isPublished && created.ownerOrgId)
+      await avisarArtes(created.ownerOrgId);
+    return created;
   }
 
   async copyList(user: Pase, value: unknown) {
@@ -331,7 +323,7 @@ export class CatalogService {
       .where(eq(gradeLists.id, listId));
     if (!current) throw new NotFoundException('La lista no existe.');
     await this.owner(user, current.ownerOrgId);
-    return db.transaction(async (tx) => {
+    const updated = await db.transaction(async (tx) => {
       const [old] = await tx
         .select()
         .from(gradeLists)
@@ -377,9 +369,11 @@ export class CatalogService {
       if (!old.isPublished) await this.selectPublishedList(tx, list);
       return (await this.loadLists(tx, eq(gradeLists.id, listId)))[0];
     });
+    if (updated.isPublished) await avisarArtes(updated.ownerOrgId);
+    return updated;
   }
 
-  /** Qué lista usa una organización en un arte. */
+  /** Qué lista usa una organización en un arte. Con esto, además, lo enseña. */
   async setOrganizationArt(
     user: Pase,
     rawOrgId: string,
@@ -390,7 +384,7 @@ export class CatalogService {
     const artId = catalogUuid(rawArtId, 'arte marcial');
     const input = validateSelection(value);
     const chain = await this.owner(user, orgId);
-    return db.transaction(async (tx) => {
+    const selection = await db.transaction(async (tx) => {
       const art = await this.activeArt(tx, artId);
       if (input.gradeListId)
         await this.lockPublished(
@@ -402,6 +396,32 @@ export class CatalogService {
       await this.choose(tx, orgId, artId, input);
       return (await this.selections(tx, chain, [art]))[0];
     });
+    await avisarArtes(orgId);
+    return selection;
+  }
+
+  /**
+   * Deja de enseñar un arte. A nadie se le quita el cinturón: si lo vuelve a
+   * enseñar, reaparecen.
+   */
+  async removeOrganizationArt(user: Pase, rawOrgId: string, rawArtId: string) {
+    const orgId = catalogUuid(rawOrgId, 'organización');
+    const artId = catalogUuid(rawArtId, 'arte marcial');
+    const chain = await this.owner(user, orgId);
+    const selection = await db.transaction(async (tx) => {
+      const art = await this.activeArt(tx, artId);
+      await tx
+        .delete(organizationArts)
+        .where(
+          and(
+            eq(organizationArts.orgId, orgId),
+            eq(organizationArts.artId, artId),
+          ),
+        );
+      return (await this.selections(tx, chain, [art]))[0];
+    });
+    await avisarArtes(orgId);
+    return selection;
   }
 
   /** Qué plantilla usa en un arte quien no ha elegido lista. */
@@ -409,7 +429,7 @@ export class CatalogService {
     const artId = catalogUuid(rawArtId, 'arte marcial');
     const listId = validateDefaultList(value);
     await this.owner(user, null);
-    return db.transaction(async (tx) => {
+    await db.transaction(async (tx) => {
       await this.activeArt(tx, artId);
       await this.lockPublished(
         tx,
@@ -421,8 +441,9 @@ export class CatalogService {
         .update(martialArts)
         .set({ defaultListId: listId })
         .where(eq(martialArts.id, artId));
-      return { artId, resolvedListId: listId };
     });
+    await avisarArtes(null);
+    return { artId, resolvedListId: listId };
   }
 
   /** Que nadie la vuelva a borrador mientras otro la está eligiendo. */

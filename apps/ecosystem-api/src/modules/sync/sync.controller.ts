@@ -23,7 +23,8 @@ import {
   rolGeneralDesdeMembresias,
   rolesParaApp,
 } from '../../common/roles-por-app';
-import { validarTema, validarIdioma } from '../../common/validacion';
+import { cinturonesDelAviso } from '../../common/disciplinas';
+import { esUuid, validarTema, validarIdioma } from '../../common/validacion';
 import { AppSync, identificarLlamada } from '../../common/secreto-sync';
 
 /**
@@ -101,6 +102,12 @@ export class SyncController {
       app?: 'membresias' | 'campeonatos';
       /** El `eco_sub` del maestro que lo inscribe, para la trazabilidad. */
       invitadoPor?: string | null;
+      /**
+       * Las artes que va a entrenar, con su cinturón si lo tiene, y desde
+       * cuándo entrena. Solo desde Membresías.
+       */
+      belts?: { art: string; gradeId: string | null }[];
+      trainsSince?: string | null;
     },
   ) {
     const quien = SyncController.puerta(secreto, 'membresias', 'campeonatos');
@@ -144,6 +151,16 @@ export class SyncController {
       );
     }
 
+    // Solo si su cuenta existe aquí: `invited_by_user_id` tiene llave foránea,
+    // y un id de otra base tumbaba el alta con la cuenta ya creada.
+    const [quienInscribe] = esUuid(body.invitadoPor)
+      ? await db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.id, body.invitadoPor))
+          .limit(1)
+      : [];
+
     // Y a partir de aquí es exactamente la invitación del maestro: misma
     // función, mismas reglas, mismo enlace de «poner contraseña». Lo que
     // cambia es quién la pide.
@@ -151,8 +168,16 @@ export class SyncController {
       orgId,
       body.email ?? '',
       rol,
-      body.invitadoPor ?? undefined,
-      { fullName: body.fullName, phone: body.phone ?? undefined },
+      quienInscribe?.id,
+      {
+        fullName: body.fullName,
+        phone: body.phone ?? undefined,
+        ...(!desdeCampeonatos &&
+          Array.isArray(body.belts) && {
+            belts: body.belts,
+            trainsSince: body.trainsSince,
+          }),
+      },
     );
 
     // Lo que la app necesita para nacer enlazada: sin esto la ficha volvería a
@@ -160,7 +185,7 @@ export class SyncController {
     // con forma de éxito y sin `ecoSub` es exactamente cómo nace una ficha
     // suelta (ya pasó: el reenvío de una invitación sin abrir la devolvía
     // vacía), así que eso es un error, no un 200.
-    const ecoSub = r.miembro?.userId;
+    const ecoSub: string | undefined = r.miembro?.userId;
     if (!ecoSub) {
       throw new InternalServerErrorException(
         'El alta se hizo pero DINAMYT no devolvió la cuenta. Vuelve a intentarlo.',
@@ -170,6 +195,9 @@ export class SyncController {
       ecoSub,
       cuenta: r.cuenta,
       invitacion: r.invitacion,
+      // Quien ya tenía cuenta puede traer cinturones de antes: su ficha nace
+      // con todos, y no solo con los que se acaban de escribir.
+      ...(!desdeCampeonatos && (await cinturonesDelAviso(ecoSub))),
     };
   }
 
@@ -216,7 +244,7 @@ export class SyncController {
       throw new BadRequestException('Faltan `ecoSub` y `ecoOrgId`.');
     }
     // Las dos columnas son `uuid`: otra cosa revienta la consulta (un 500).
-    if (!SyncController.esUuid(userId) || !SyncController.esUuid(orgId)) {
+    if (!esUuid(userId) || !esUuid(orgId)) {
       throw new BadRequestException('`ecoSub` y `ecoOrgId` son ids de DINAMYT.');
     }
     // Una app que este portal no conoce se rechaza en vez de guardarse en la
@@ -273,7 +301,7 @@ export class SyncController {
     if (!userId || !orgId || !porUserId) {
       throw new BadRequestException('Faltan `ecoSub`, `ecoOrgId` y `porEcoSub`.');
     }
-    if (![userId, orgId, porUserId].every((v) => SyncController.esUuid(v))) {
+    if (![userId, orgId, porUserId].every((v) => esUuid(v))) {
       throw new BadRequestException('`ecoSub`, `ecoOrgId` y `porEcoSub` son ids de DINAMYT.');
     }
 
@@ -330,7 +358,7 @@ export class SyncController {
     const id = (ecoSub ?? '').trim();
     if (!id) throw new BadRequestException('Falta `ecoSub`.');
     // `users.id` es `uuid`: otra cosa revienta la consulta (un 500).
-    if (!SyncController.esUuid(id)) {
+    if (!esUuid(id)) {
       throw new BadRequestException('`ecoSub` es un id de DINAMYT.');
     }
 
@@ -421,7 +449,7 @@ export class SyncController {
     const una = (persona ?? '').trim();
     // Un id que no es un uuid revienta la consulta en PostgreSQL (un 500):
     // se para aquí con un 400.
-    if (!SyncController.esUuid(quien) || (una && !SyncController.esUuid(una))) {
+    if (!esUuid(quien) || (una && !esUuid(una))) {
       throw new BadRequestException('`maestro` y `persona` son ids de DINAMYT.');
     }
 
@@ -492,10 +520,6 @@ export class SyncController {
       }));
   }
 
-  private static esUuid(valor: string) {
-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(valor);
-  }
-
   // ── POST /sync/aviso-campeonato — invitaron a un club a un campeonato ──────
   //
   // Campeonatos lo llama al invitar a un club del directorio (F5). El aviso
@@ -513,7 +537,7 @@ export class SyncController {
     SyncController.puerta(secreto, 'campeonatos');
 
     const orgId = (body.orgId ?? '').trim();
-    if (!SyncController.esUuid(orgId)) {
+    if (!esUuid(orgId)) {
       throw new BadRequestException('`orgId` es el id de un club de DINAMYT.');
     }
     const campeonato = String(body.campeonato ?? '').trim().slice(0, 120);
@@ -579,7 +603,7 @@ export class SyncController {
     const id = (body.ecoSub ?? '').trim();
     if (!id) throw new BadRequestException('Falta `ecoSub`.');
     // `users.id` es `uuid`: otra cosa revienta la consulta (un 500).
-    if (!SyncController.esUuid(id)) {
+    if (!esUuid(id)) {
       throw new BadRequestException('`ecoSub` es un id de DINAMYT.');
     }
 

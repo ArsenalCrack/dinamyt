@@ -48,6 +48,7 @@ import { Aviso, type Mensaje } from '@/components/Aviso';
 import { FilaMiembro } from '@/components/FilaMiembro';
 import { CodigoYSolicitudes } from '@/components/CodigoYSolicitudes';
 import { PaisCiudad } from '@/components/PaisCiudad';
+import { usePreguntaArtes } from '@/components/PreguntaArtes';
 import { Paginacion, usePorPagina } from '@/components/Paginacion';
 import { Ampliable } from '@/components/VisorImagen';
 import { useI18n } from '@/lib/i18n';
@@ -115,6 +116,7 @@ export default function MiOrganizacionPage() {
   const porPagina = usePorPagina();
 
   const [nuevoClub, setNuevoClub] = useState({ name: '', city: '', country: '' });
+  const artes = usePreguntaArtes();
 
   // Ficha del club/organización seleccionada.
   const [ficha, setFicha] = useState({
@@ -645,21 +647,25 @@ export default function MiOrganizacionPage() {
                   ciudad={nuevoClub.city}
                   onChange={(country, city) => setNuevoClub({ ...nuevoClub, country, city })}
                 />
+                {artes.pregunta}
               </div>
               <button
-                onClick={() =>
-                  accion(
+                onClick={() => {
+                  const artIds = artes.responder();
+                  if (!artIds) return;
+                  void accion(
                     () =>
                       crearClubHijoAPI(federacionActiva.id, {
                         name: nuevoClub.name.trim(),
                         type: 'CLUB',
                         city: nuevoClub.city.trim() || undefined,
                         country: nuevoClub.country || undefined,
+                        artIds,
                       }),
                     'Club creado.',
                     'No se pudo crear el club.',
-                  )
-                }
+                  );
+                }}
                 disabled={ocupado || !nuevoClub.name.trim()}
                 className="btn btn-gold mt-3"
               >
@@ -758,7 +764,11 @@ export default function MiOrganizacionPage() {
       )}
 
       {federacionActiva && (
-        <CatalogoGrados key={federacionActiva.id} orgId={federacionActiva.id} />
+        <CatalogoGrados
+          key={federacionActiva.id}
+          orgId={federacionActiva.id}
+          ambito="federacion"
+        />
       )}
 
       {/* ── Entrada al club: el código y las invitaciones ──────────────────
@@ -1102,6 +1112,16 @@ export default function MiOrganizacionPage() {
           </div>
         )}
       </section>
+
+      {/* Qué enseña y con qué cinturones. En una federación va arriba, con lo
+          de sus clubes; en un club es parte de su ficha. */}
+      {orgSel && !federacionActiva && (
+        <CatalogoGrados
+          key={orgSel.id}
+          orgId={orgSel.id}
+          ambito={esOrgGrande(orgSel.type) ? 'federacion' : 'club'}
+        />
+      )}
 
       {/* ── Ficha del club (la ven los miembros en «Mi club») ──────────────
           Sección propia y a lo ancho, no un apéndice colgado del final de la

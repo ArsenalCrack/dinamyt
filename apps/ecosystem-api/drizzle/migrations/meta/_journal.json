@@ -183,6 +183,13 @@
       "when": 1794787200000,
       "tag": "0025_catalogo_multiarte",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798243200000,
+      "tag": "0026_cinturon_por_arte",
+      "breakpoints": true
     }
   ]
 }

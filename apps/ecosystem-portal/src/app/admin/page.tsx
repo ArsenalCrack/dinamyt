@@ -65,6 +65,7 @@ import { Aviso, type Mensaje } from '@/components/Aviso';
 import { SelectMenu } from '@/components/SelectMenu';
 import { PanelRecaudo } from '@/components/PanelRecaudo';
 import { PaisCiudad } from '@/components/PaisCiudad';
+import { usePreguntaArtes } from '@/components/PreguntaArtes';
 import { dinero } from '@/lib/formato';
 import { Avatar } from '@/components/Avatar';
 import { fechaCivil, haceCuanto, instante } from '@/lib/fechas';
@@ -121,6 +122,7 @@ export default function AdminEcosistemaPage() {
 
   // Formularios
   const [nuevaOrg, setNuevaOrg] = useState({ name: '', type: 'CLUB' as (typeof TIPOS_ORG)[number], city: '', country: 'Colombia' });
+  const artes = usePreguntaArtes();
   // El aviso solo sale con algo escrito: en blanco el campo aún no está mal,
   // está vacío, y estrenar un formulario en rojo no ayuda a nadie.
   const revisionNombreOrg = validarNombreOrganizacion(nuevaOrg.name);
@@ -284,12 +286,15 @@ export default function AdminEcosistemaPage() {
    * estructura antes de que llegue su gente— pero deja de ser un silencio.
    */
   async function crearOrg() {
+    const artIds = artes.responder();
+    if (!artIds) return;
     setMsg(null);
     setOcupado(true);
     try {
       const creada = await crearOrganizacionAPI({
         ...nuevaOrg,
         city: nuevaOrg.city || undefined,
+        artIds,
       });
       await cargar();
       setOrgSel(creada);
@@ -438,7 +443,7 @@ export default function AdminEcosistemaPage() {
 
       {/* ── CUENTAS BLOQUEADAS por intentos fallidos ────────────────────── */}
       <CuentasBloqueadas ocupado={ocupado} />
-      <CatalogoGrados orgId={null} />
+      <CatalogoGrados orgId={null} ambito="plantillas" />
 
       {/* ── El reparto del ancho ──
           Antes eran dos columnas iguales, y la de la derecha —miembros y
@@ -637,6 +642,7 @@ export default function AdminEcosistemaPage() {
               ciudad={nuevaOrg.city}
               onChange={(country, city) => setNuevaOrg({ ...nuevaOrg, country, city })}
             />
+            {artes.pregunta}
           </div>
           <button
             onClick={() => void crearOrg()}
@@ -1286,6 +1292,7 @@ function ClubesDeLaFederacion({
   const [encontrados, setEncontrados] = useState<ClubBusqueda[]>([]);
   const [buscando, setBuscando] = useState(false);
   const [nuevoClub, setNuevoClub] = useState({ name: '', city: '', country: 'Colombia' });
+  const artes = usePreguntaArtes();
   const revisionNombreClub = validarNombreOrganizacion(nuevoClub.name);
   const nombreClubValido = revisionNombreClub.ok;
   const errorNombreClub =
@@ -1531,9 +1538,12 @@ function ClubesDeLaFederacion({
               ciudad={nuevoClub.city}
               onChange={(country, city) => setNuevoClub({ ...nuevoClub, country, city })}
             />
+            {artes.pregunta}
           </div>
           <button
-            onClick={() =>
+            onClick={() => {
+              const artIds = artes.responder();
+              if (!artIds) return;
               void onAccion(
                 () =>
                   crearClubHijoAPI(org.id, {
@@ -1541,11 +1551,12 @@ function ClubesDeLaFederacion({
                     type: 'CLUB',
                     city: nuevoClub.city.trim() || undefined,
                     country: nuevoClub.country.trim() || undefined,
+                    artIds,
                   }),
                 `Club creado dentro de ${org.name}. Añádele su maestro.`,
                 'No se pudo crear el club.',
-              ).then(() => setNuevoClub({ ...nuevoClub, name: '', city: '' }))
-            }
+              ).then(() => setNuevoClub({ ...nuevoClub, name: '', city: '' }));
+            }}
             disabled={ocupado || !nombreClubValido}
             className="btn btn-gold mt-3"
           >

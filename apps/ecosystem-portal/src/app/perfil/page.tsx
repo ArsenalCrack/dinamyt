@@ -16,31 +16,24 @@ import {
   PARENTESCOS,
   GENEROS,
   TIPOS_SANGRE,
-  CINTURONES_GRADO,
-  hoyISO,
   comprimirAvatar,
   LIM,
 } from '@/lib/validacion';
+import { useCinturones, type ArtesDePersona } from '@/lib/cinturones';
 import { CampoFecha } from '@/components/CampoFecha';
+import { CamposCinturon } from '@/components/CamposCinturon';
 import { SelectMenu } from '@/components/SelectMenu';
 import { Avatar } from '@/components/Avatar';
 import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { Cargando } from '@/components/Cargando';
 import { MensajeVivo } from '@/components/MensajeVivo';
 
-interface Disciplina {
-  id: string;
-  discipline: string;
-  currentGrade: string | null;
-  since: string | null;
-}
 interface Acudiente {
   id: string;
   guardianUserId: string;
   relationship: string | null;
 }
-interface Perfil {
-  id: string;
+interface Perfil extends ArtesDePersona {
   email: string;
   fullName: string;
   documentId: string;
@@ -61,7 +54,6 @@ interface Perfil {
   /** ¿La eligió a mano? Entonces la detección automática no la pisa. */
   timezoneManual: boolean | null;
   createdAt: string | null;
-  disciplines: Disciplina[];
   guardians: Acudiente[];
 }
 
@@ -81,7 +73,13 @@ function progresoPerfil(p: Perfil, avatarActual: string) {
     { etiqueta: 'perfil.emergencia', ok: !!p.emergencyContactName && !!p.emergencyContactPhone },
     { etiqueta: 'perfil.parentescoContacto', ok: !!p.emergencyContactRelationship },
     { etiqueta: 'perfil.tipoSangre', ok: !!p.bloodType },
-    { etiqueta: 'perfil.disciplinaGrado', ok: p.disciplines.length > 0 },
+    // A quien entrena donde no se usan cinturones no le falta ninguno.
+    {
+      etiqueta: 'perfil.disciplinaGrado',
+      ok:
+        p.disciplines.length > 0 ||
+        (p.arts.length > 0 && p.arts.every((arte) => !arte.lists.length)),
+    },
   ];
   const hechos = items.filter((i) => i.ok).length;
   return { items, pct: Math.round((hechos / items.length) * 100) };
@@ -162,13 +160,8 @@ export default function PerfilPage() {
    */
   const [gestor, setGestor] = useState<boolean | null>(null);
 
-  /**
-   * Cinturón y antigüedad. Viven en la misma fila (`user_disciplines`) y por
-   * eso viajan juntos, igual que en el editor del maestro. Solo se ven —y solo
-   * se mandan— si `gestor`.
-   */
-  const [cinturon, setCinturon] = useState('');
-  const [desde, setDesde] = useState('');
+  /** Solo se ven —y solo se mandan— si `gestor`. */
+  const cinturones = useCinturones(perfil);
 
   const fechas = limitesFechaNacimiento();
 
@@ -197,8 +190,6 @@ export default function PerfilPage() {
       setGestor(orgs === null ? null : orgs.length > 0);
       const p = res.data as Perfil;
       setPerfil(p);
-      setCinturon(p.disciplines?.[0]?.currentGrade ?? '');
-      setDesde(p.disciplines?.[0]?.since?.slice(0, 10) ?? '');
       setForm({
         fullName: p.fullName ?? '',
         phone: p.phone ?? '',
@@ -270,23 +261,7 @@ export default function PerfilPage() {
         medicalNotes: form.medicalNotes || null,
       });
 
-      // El cinturón y la antigüedad viven en otra tabla, así que van en su
-      // propio viaje — y solo si cambió alguno de los dos. Es el mismo código
-      // que tenía el editor de miembros: se trae para que esta pantalla no
-      // tenga que mandar a nadie a la otra.
-      if (puede) {
-        const dis = perfil.disciplines?.[0];
-        if (
-          cinturon !== (dis?.currentGrade ?? '') ||
-          desde !== (dis?.since?.slice(0, 10) ?? '')
-        ) {
-          await api.put(`/users/${perfil.id}/disciplines`, {
-            discipline: dis?.discipline ?? 'hapkido',
-            currentGrade: cinturon || null,
-            since: desde || null,
-          });
-        }
-      }
+      if (puede) await cinturones.guardar();
 
       setOk('Perfil guardado. Los cambios se ven en todas las aplicaciones.');
       setFotoMsg('');
@@ -709,35 +684,16 @@ export default function PerfilPage() {
 
         {puedeGestor ? (
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="block text-sm">
-              <span className="text-muted">{t('perfil.cinturon')}</span>
-              <div className="mt-1">
-                <SelectMenu
-                  valor={cinturon}
-                  etiquetaAria="Cinturón"
-                  placeholder={t('perfil.selecciona')}
-                  onChange={setCinturon}
-                  opciones={CINTURONES_GRADO.map((c) => ({ valor: c, etiqueta: c }))}
-                />
-              </div>
-            </div>
-            <div className="block text-sm">
-              <span className="text-muted">{t('perfil.entrenaDesde')}</span>
-              <div className="mt-1">
-                <CampoFecha
-                  valor={desde}
-                  onChange={setDesde}
-                  max={hoyISO()}
-                  etiquetaAria="Entrena desde"
-                />
-              </div>
-              <span className="mt-1 block text-xs text-muted">
-                {t('perfil.enTuCarnet')}
-              </span>
-            </div>
-            <p className="text-xs sm:col-span-2 text-muted">
-              Se guarda con el botón «{t('perfil.guardarCambios')}» de arriba.
-            </p>
+            <CamposCinturon
+              cinturones={cinturones}
+              etiqueta={t('perfil.cinturon')}
+              ayudaDesde={t('perfil.enTuCarnet')}
+            />
+            {perfil.arts.length > 0 && (
+              <p className="text-xs sm:col-span-2 text-muted">
+                Se guarda con el botón «{t('perfil.guardarCambios')}» de arriba.
+              </p>
+            )}
           </div>
         ) : perfil.disciplines.length === 0 ? (
           <p className="text-sm text-muted">
@@ -750,7 +706,7 @@ export default function PerfilPage() {
                 key={d.id}
                 className="flex items-center justify-between rounded-lg border px-4 py-2.5 border-line"
               >
-                <span className="font-semibold capitalize">{d.discipline}</span>
+                <span className="font-semibold">{d.artName ?? d.discipline}</span>
                 <span className="badge badge-gold">{d.currentGrade ?? 'Sin grado'}</span>
               </li>
             ))}

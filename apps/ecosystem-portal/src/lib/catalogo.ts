@@ -45,13 +45,17 @@ export interface ListaGrados extends FichaLista {
   grades: GradoCatalogo[];
 }
 
-/**
- * Qué lista está en uso en un arte: en una organización, la que heredan sus
- * clubes; en las plantillas, la de quien no ha elegido otra.
- */
+/** Con qué cinturones enseña un arte: los que hereda, los de una lista o ninguno. */
+export type ModoCinturones = 'inherit' | 'list' | 'none';
+
+/** Qué lista está en uso en un arte. `null`: no usa cinturones. */
 export interface SeleccionArte {
   artId: string;
   resolvedListId: string | null;
+  /** Solo en una organización. `null`: no enseña este arte. */
+  selectionMode?: ModoCinturones | null;
+  /** Solo en una organización: la que le toca si no elige ninguna. */
+  inheritedListId?: string | null;
 }
 
 export interface CatalogoGradosDatos {
@@ -105,12 +109,26 @@ export async function usarListaGrados(
   orgId: string | null,
   lista: ListaGrados,
 ): Promise<SeleccionArte> {
-  const arte = encodeURIComponent(lista.artId);
-  if (!orgId) {
-    const ruta = `/catalog/arts/${arte}/default-list`;
-    return (await api.put<SeleccionArte>(ruta, { gradeListId: lista.id })).data;
-  }
-  const ruta = `/catalog/organizations/${encodeURIComponent(orgId)}/arts/${arte}`;
-  return (await api.put<SeleccionArte>(ruta, { selectionMode: 'list', gradeListId: lista.id }))
-    .data;
+  if (orgId) return elegirCinturones(orgId, lista.artId, 'list', lista.id);
+  const ruta = `/catalog/arts/${encodeURIComponent(lista.artId)}/default-list`;
+  return (await api.put<SeleccionArte>(ruta, { gradeListId: lista.id })).data;
+}
+
+const rutaDelArte = (orgId: string, arteId: string) =>
+  `/catalog/organizations/${encodeURIComponent(orgId)}/arts/${encodeURIComponent(arteId)}`;
+
+/** Con qué cinturones enseña un arte. Si no lo enseñaba, desde ahora sí. */
+export async function elegirCinturones(
+  orgId: string,
+  arteId: string,
+  selectionMode: ModoCinturones,
+  gradeListId?: string,
+): Promise<SeleccionArte> {
+  return (
+    await api.put<SeleccionArte>(rutaDelArte(orgId, arteId), { selectionMode, gradeListId })
+  ).data;
+}
+
+export async function dejarDeEnsenar(orgId: string, arteId: string): Promise<SeleccionArte> {
+  return (await api.delete<SeleccionArte>(rutaDelArte(orgId, arteId))).data;
 }

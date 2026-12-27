@@ -29,6 +29,7 @@ import {
   personasFacturables,
 } from '../../common/cobro-por-persona';
 import { espejarPlan } from '../../common/espejo-membresias';
+import { artesDelAviso, artesDeOrganizaciones } from '../catalog/artes-de-la-org';
 import {
   anclaDe,
   comoFecha,
@@ -164,7 +165,11 @@ export class SubscriptionsService {
         .from(organizations)
         .where(eq(organizations.id, orgId))
         .limit(1);
-      espejarPlan(orgId, abre, org);
+      const artes = await artesDeOrganizaciones([orgId]);
+      void espejarPlan(orgId, abre, {
+        ...org,
+        arts: artesDelAviso(artes.get(orgId)!),
+      });
     } catch {
       // Ni el cobro ni la corrección de una fecha pueden fallar porque este
       // aviso no salga. El barrido diario lo repone.
@@ -1247,6 +1252,9 @@ export class SubscriptionsService {
         .map((o) => o.id),
     );
     const detalle: ClubDelBarrido[] = [];
+    // Van en el aviso de cada mañana para reponer un cambio de cinturones que
+    // no llegó.
+    const artes = await artesDeOrganizaciones(orgs.map((o) => o.id));
 
     // ── Se ESPERA a cada aviso, y esa es la diferencia ──
     //
@@ -1264,7 +1272,10 @@ export class SubscriptionsService {
       // Con el nombre: el barrido es además la red que recoge a los clubes que
       // tienen plan y nunca llegaron a existir allá —los que se contrataron
       // antes de que esto existiera—, sin que nadie tenga que tocarlos.
-      const r = await espejarPlan(o.id, abre, o);
+      const r = await espejarPlan(o.id, abre, {
+        ...o,
+        arts: artesDelAviso(artes.get(o.id)!),
+      });
 
       let resultado: ClubDelBarrido['resultado'];
       if (r === null) {

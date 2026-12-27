@@ -70,9 +70,7 @@ interface CampeonatoVivo {
  *     `dinamyt-combat`). Al estrenar otro, se marca en el catálogo y la nota
  *     cambia sola.
  *
- * Los cinturones de Membresías siguen siendo los 11 de hapkido. La portada no
- * los nombra; que cada arte traiga los suyos es el plan de
- * `PLAN-MULTIARTE.md`.
+ * De los cinturones no dice nada: los pone cada club.
  *
  * ── Regla 2: la verdad se cuenta con números, no con párrafos ─────────────
  *

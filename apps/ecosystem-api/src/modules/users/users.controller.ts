@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Get,
   Patch,
   Put,
@@ -243,17 +244,36 @@ export class UsersController {
     return { ok: true, message: 'Cuenta desbloqueada.' };
   }
 
-  // ── PUT /users/:id/disciplines — fijar disciplina/grado (solo maestro) ────
+  // ── PUT /users/:id/disciplines — cinturón en un arte (solo maestro) ───────
   @Put(':id/disciplines')
   @UseGuards(EcosystemJwtGuard)
   async setDiscipline(
     @Param('id') id: string,
     @CurrentUser() user: JwtPayload,
     @Body()
-    body: { discipline: string; currentGrade?: string | null; since?: string | null },
+    body: {
+      /** El `slug` del arte. */
+      discipline: string;
+      gradeId?: string | null;
+      /** El nombre exacto del cinturón, para quien no manda `gradeId`. */
+      currentGrade?: string | null;
+      since?: string | null;
+    },
   ) {
     await this.assertIsStaff(user, id);
     return this.usersService.setDiscipline(id, validarGrado(body));
+  }
+
+  // ── DELETE /users/:id/disciplines/:discipline — ya no entrena ese arte ────
+  @Delete(':id/disciplines/:discipline')
+  @UseGuards(EcosystemJwtGuard)
+  async quitarDisciplina(
+    @Param('id') id: string,
+    @Param('discipline') discipline: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    await this.assertIsStaff(user, id);
+    return this.usersService.quitarDisciplina(id, discipline);
   }
 
   // ── POST /users/:id/guardians — vincular acudiente ────────────────────────

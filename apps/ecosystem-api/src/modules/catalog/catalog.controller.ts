@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Post,
@@ -78,5 +79,15 @@ export class CatalogController {
     @Body() body: unknown,
   ) {
     return this.catalog.setOrganizationArt(user, orgId, artId, body);
+  }
+
+  @Delete('organizations/:orgId/arts/:artId')
+  @UseGuards(EcosystemJwtGuard)
+  removeOrganizationArt(
+    @CurrentUser() user: JwtPayload,
+    @Param('orgId') orgId: string,
+    @Param('artId') artId: string,
+  ) {
+    return this.catalog.removeOrganizationArt(user, orgId, artId);
   }
 }

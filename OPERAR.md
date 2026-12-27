@@ -1262,8 +1262,9 @@ dos migren a la vez para siempre.
 ### Lo que el espejo NO lleva (y por qué Membresías no se enteró)
 
 Los tres avisos llevan **datos de la persona y del club**: nombre, teléfono,
-foto, cinturón, «entrena desde», nacimiento, tipo de sangre, contacto de
-emergencia; nombre, ciudad y escudo del club; y el hash de la contraseña.
+foto, cinturones, «entrena desde», nacimiento, tipo de sangre, contacto de
+emergencia; nombre, ciudad, escudo y artes del club (§4.27); y el hash de la
+contraseña.
 
 **No viaja a qué club pertenece cada quien, ni con qué rol.** Eso vive en
 `ecosystem.org_members` aquí y en `membresias.users.org_id` allí — dos tablas
@@ -3004,21 +3005,24 @@ suya, si eligió; si no, la de la organización más cercana por encima (su liga
 su federación); y si nadie eligió, la plantilla en uso de ese arte. «Sin
 cinturones» también es elegir. La lista de una federación a la que el club ya
 no pertenece deja de contar. Una federación desactivada sí sigue pasando la
-suya.
+suya. **La lista se hereda; las artes no**: un club enseña solo las que él
+eligió.
 
 La migración conserva los once cinturones locales de los clubes GHA, con sus
 nombres, su orden y sus cinco grupos de competencia, y no los presenta como una
 norma universal de GHA. Los clubes que ya existían (`CLUB` y `ACADEMY`) quedan
 en hapkido **heredando**: usan esa lista, y la de su federación el día que la
-publique, sin tocar nada.
+publique, sin tocar nada. Igual los que se fundaron antes de poder decir su arte
+(`0026`).
 
-**Dónde se mantiene:** las plantillas, en `/admin` → Artes y cinturones; las de
-una federación o liga, en `/mi-organizacion` → Artes y cinturones. Copiar crea
-grados independientes: `source_list_id` cuenta de dónde salió la copia, no
-sincroniza sus cambios.
+**Dónde se mantiene:** las plantillas, en `/admin` → Artes y cinturones; lo de
+una organización, en `/mi-organizacion` → Artes y cinturones: qué enseña, qué
+lista usa en cada arte y las listas propias. Al crear un club hay que elegir al
+menos un arte. Copiar crea grados independientes: `source_list_id` cuenta de
+dónde salió la copia, no sincroniza sus cambios.
 
-- Publicar una lista en una federación o liga la pone **en uso**. Corregir otra
-  que ya estaba publicada, no.
+- Publicar una lista propia la pone **en uso**, en un club igual que en una
+  federación. Corregir otra que ya estaba publicada, no.
 - Publicar una **plantilla** no releva a la que está en uso. Para sacar una
   edición nueva: copiarla, corregir la copia, publicarla, «Usar esta lista» y,
   entonces sí, volver la vieja a borrador.
@@ -3036,13 +3040,6 @@ mientras se editaba (`revision`), y se arregla recargando. Lo demás es un
 elegir una sin publicar o de otro arte, o mandar campos de más. El arte y el
 dueño se fijan al crear.
 
-**La ficha del alumno no cambia todavía.** El perfil, el carnet y Membresías
-siguen con los once cinturones hasta la fase 2 de `PLAN-MULTIARTE.md`.
-`PUT /users/:id/disciplines` responde 400 a lo que antes era un 500 (texto que
-no cabe, caracteres de control, un 30 de febrero) y solo avisa a Membresías del
-cinturón de hapkido: allí cabe uno por persona. `since` es desde cuándo
-entrena, no cuándo obtuvo el cinturón.
-
 **Eliminar una organización** se lleva su selección de artes. Si tiene listas
 propias o historial (invitaciones, solicitudes o avisos), responde 400: lo que
 toca es desactivarla.
@@ -3053,6 +3050,45 @@ los buscadores y por si la API no responde, y al abrirse las cambia por las de
 plantilla no activa un reglamento: solo hapkido tiene
 `competition_enabled = true`, y al estrenar otro motor se cambia ese dato, no
 la portada.
+
+## 4.27 Los cinturones de cada persona: uno por arte
+
+- **Un club enseña un arte** si tiene fila en `organization_arts`, y **una
+  persona lo entrena** si tiene fila en `user_disciplines`. Con la fila y sin
+  grado, lo entrena y todavía no tiene cinturón. `since` es desde cuándo
+  entrena, no cuándo obtuvo el cinturón.
+- **El cinturón apunta al grado del catálogo** (`grade_id`) y guarda el nombre y
+  el puesto de cuando se otorgó: corregir una lista no reescribe la historia. El
+  que ya no está en la lista se sigue viendo hasta que el maestro ponga otro.
+- **Quitar un arte del club no borra cinturones**: dejan de verse, y vuelven con
+  el arte.
+- **Sin lista no hay cinturones**: ni campo en la ficha, ni columna, ni filtro,
+  ni estadística, ni renglón en el carnet.
+- **Con un solo arte no se nombra el arte** en ninguna pantalla. Con dos o más,
+  acompaña al cinturón.
+- **Quien está en dos clubes** tiene un cinturón por arte, el mismo en los dos, y
+  se puede elegir de la lista de cualquiera de ellos.
+- **Un plan de pago cubre todas las artes del club.**
+
+La ficha se escribe en el portal y Membresías guarda una copia (§4.7):
+
+| Qué | En el portal | En Membresías | Cuándo viaja |
+|---|---|---|---|
+| Las artes del club, con sus grados | `organization_arts` y el catálogo | `orgs.arts`, que se reemplaza entero | `/sync/club`, al cambiar algo que las afecte (también en su federación), y `/sync/plan`, cada mañana |
+| Los cinturones de la persona | `user_disciplines` | `user_belts` | `/sync/persona` y `/sync/pertenencia`; y de vuelta, al inscribir allí, `/sync/alta` |
+
+- **Si a un club no le salen los cinturones en Membresías**, su `orgs.arts` está
+  vacío: o no ha dicho qué enseña, o se perdió el aviso. Lo repone el reloj de la
+  mañana, o «Sincronizar ahora» en `/admin`.
+- Al llegar una lista corregida, los cinturones ya puestos toman allí su color y
+  su puesto nuevos; el nombre, no.
+- **Membresías sola, sin portal**, trae dentro las cinco plantillas
+  (`lib/plantillas.ts`, con los ids de la `0025`): el maestro elige allí sus
+  artes, con cinturones o sin ellos. Corregir una plantilla en el catálogo no
+  corrige esa copia.
+- `PUT /users/:id/disciplines` solo acepta grados de las listas de los clubes de
+  esa persona, por su id o por su nombre exacto (así lo manda una pestaña
+  abierta desde antes). Lo que no cabe es un 400.
 
 ---
 

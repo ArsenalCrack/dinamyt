@@ -93,6 +93,7 @@ export class OrganizationsController {
       delegationCountry?: string;
       description?: string;
       logoUrl?: string;
+      artIds?: string[];
     },
   ) {
     if (body.logoUrl) body.logoUrl = await prepararLogo(body.logoUrl);
@@ -134,6 +135,7 @@ export class OrganizationsController {
       phone?: string;
       logoUrl?: string;
       socialLinks?: string[];
+      artIds?: string[];
     },
   ) {
     if (body.logoUrl) body.logoUrl = await prepararLogo(body.logoUrl);
@@ -366,6 +368,7 @@ export class OrganizationsController {
       type: 'FEDERATION' | 'LEAGUE' | 'CLUB' | 'ACADEMY';
       city?: string;
       country?: string;
+      artIds?: string[];
     },
     @CurrentUser() user: JwtPayload,
   ) {

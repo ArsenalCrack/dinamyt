@@ -9,21 +9,20 @@ import {
   soloTelefono,
   limitesFechaNacimiento,
   comprimirAvatar,
-  hoyISO,
   PARENTESCOS,
   TIPOS_SANGRE,
-  CINTURONES_GRADO,
   GENEROS,
   LIM,
 } from '@/lib/validacion';
+import { useCinturones, type ArtesDePersona } from '@/lib/cinturones';
 import { Avatar } from '@/components/Avatar';
 import { CampoFecha } from '@/components/CampoFecha';
+import { CamposCinturon } from '@/components/CamposCinturon';
 import { SelectMenu } from '@/components/SelectMenu';
 import { useI18n } from '@/lib/i18n';
 import { MensajeVivo } from '@/components/MensajeVivo';
 
-interface PerfilMiembro {
-  id: string;
+interface PerfilMiembro extends ArtesDePersona {
   email: string;
   fullName: string;
   documentId: string;
@@ -36,13 +35,6 @@ interface PerfilMiembro {
   emergencyContactPhone: string | null;
   emergencyContactRelationship: string | null;
   medicalNotes: string | null;
-  disciplines: {
-    id: string;
-    discipline: string;
-    currentGrade: string | null;
-    /** Desde cuándo entrena. Va impresa en su carnet de Membresías. */
-    since: string | null;
-  }[];
 }
 
 /**
@@ -86,17 +78,8 @@ export default function EditarMiembroPage() {
     emergencyContactRelationship: '',
     medicalNotes: '',
   });
-  const [cinturon, setCinturon] = useState('');
-  /**
-   * Desde cuándo entrena.
-   *
-   * Vive con el cinturón porque es la misma fila (`user_disciplines`) y el
-   * mismo gesto: los dos los pone el maestro y los dos van impresos en el
-   * carnet. Antes se editaba en Membresías, que es donde se imprime, y por eso
-   * el maestro tenía que acordarse de que ESE dato —y solo ese— se corregía en
-   * la otra app.
-   */
-  const [desde, setDesde] = useState('');
+  /** El cinturón y desde cuándo entrena: los pone el maestro. */
+  const cinturones = useCinturones(perfil);
 
   const fechas = limitesFechaNacimiento();
 
@@ -128,8 +111,6 @@ export default function EditarMiembroPage() {
         emergencyContactRelationship: p.emergencyContactRelationship ?? '',
         medicalNotes: p.medicalNotes ?? '',
       });
-      setCinturon(p.disciplines?.[0]?.currentGrade ?? '');
-      setDesde(p.disciplines?.[0]?.since?.slice(0, 10) ?? '');
     } catch (e) {
       setError(
         extraerError(e, 'No se pudo cargar el perfil (¿gestionas a esta persona?).'),
@@ -201,21 +182,7 @@ export default function EditarMiembroPage() {
         emergencyContactRelationship: form.emergencyContactRelationship || null,
         medicalNotes: form.medicalNotes || null,
       });
-      // Cinturón y antigüedad viven en la misma fila (`user_disciplines`), así
-      // que viajan juntos y en un solo viaje. Se manda si cambió cualquiera de
-      // los dos: `null` borra la fecha, que es lo que hace falta cuando se
-      // puso mal.
-      const disciplinaActual = perfil.disciplines?.[0];
-      if (
-        cinturon !== (disciplinaActual?.currentGrade ?? '') ||
-        desde !== (disciplinaActual?.since?.slice(0, 10) ?? '')
-      ) {
-        await api.put(`/users/${perfil.id}/disciplines`, {
-          discipline: disciplinaActual?.discipline ?? 'hapkido',
-          currentGrade: cinturon || null,
-          since: desde || null,
-        });
-      }
+      await cinturones.guardar();
       setOk('Perfil guardado.');
       await cargar();
     } catch (e2) {
@@ -360,27 +327,10 @@ export default function EditarMiembroPage() {
               />
             </div>
           </div>
-          <div className="block text-sm">
-            <span className="text-muted">{t('miembro.cinturonPromocion')}</span>
-            <div className="mt-1">
-              {/* El grado que ya lleva la persona va SIEMPRE en la lista,
-                  aunque no esté en el catálogo: un desplegable cuyo valor no
-                  está entre sus opciones no se queda vacío, enseña la primera
-                  — y quien mira cree que ese es su cinturón. */}
-              <SelectMenu
-                valor={cinturon}
-                onChange={setCinturon}
-                opciones={[
-                  ...(cinturon && !CINTURONES_GRADO.includes(cinturon as never)
-                    ? [{ valor: cinturon, etiqueta: cinturon }]
-                    : []),
-                  ...CINTURONES_GRADO.map((c) => ({ valor: c, etiqueta: c })),
-                ]}
-                etiquetaAria="Cinturón"
-                placeholder="Sin grado"
-              />
-            </div>
-          </div>
+          {/* Con «entrena desde», que Membresías imprime en el carnet. Va aquí
+              porque es un dato de la persona: un club que estrena la app trae
+              alumnos con años encima y su cuenta es de esta semana. */}
+          <CamposCinturon cinturones={cinturones} etiqueta={t('miembro.cinturonPromocion')} />
           <label className="block text-sm">
             <span className="text-muted">{t('miembro.telefono')}</span>
             <input
@@ -394,24 +344,6 @@ export default function EditarMiembroPage() {
               onChange={(e) => setForm({ ...form, phone: soloTelefono(e.target.value) })}
             />
           </label>
-          {/* ── Entrena desde ──
-              Va pegada al cinturón porque es su misma fila y su mismo gesto. Y
-              va aquí, y no en Membresías, porque es un dato de la persona: un
-              club que estrena la app trae alumnos con años encima y su cuenta
-              es de esta semana. Membresías la imprime en el carnet; la recibe
-              del portal como la foto y el grado. */}
-          <div className="block text-sm">
-            <span className="text-muted">Entrena desde</span>
-            <div className="mt-1">
-              <CampoFecha
-                valor={desde}
-                onChange={setDesde}
-                min="1950-01-01"
-                max={hoyISO()}
-                etiquetaAria="Entrena desde"
-              />
-            </div>
-          </div>
         </div>
 
         <h2 className="mt-2 text-lg font-semibold">{t('miembro.emergencia')}</h2>

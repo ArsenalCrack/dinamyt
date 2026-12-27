@@ -5,8 +5,6 @@
  */
 jest.mock('../../db', () => ({ db: {} }));
 
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import {
   BadRequestException,
   ConflictException,
@@ -16,7 +14,12 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../db';
 import * as schema from '../../db/schema';
-import { baseDePrueba, type BaseDePrueba } from '../../../test/base-de-prueba';
+import {
+  baseDePrueba,
+  SEMILLAS_DEL_CATALOGO,
+  VACIAR,
+  type BaseDePrueba,
+} from '../../../test/base-de-prueba';
 import type { JwtTokenService } from '../auth/jwt.service';
 import type { MailerService } from '../auth/mailer.service';
 import type { OrgNotificationsService } from '../organizations/org-notifications.service';
@@ -50,16 +53,6 @@ const hapkido = semilla('a', 1),
   taekwondo = semilla('a', 2);
 const plantillaHapkido = semilla('b', 1),
   plantillaTaekwondo = semilla('b', 2);
-
-/** Lo que la 0025 siembra, y lo que hace con los clubes que ya existían. */
-const SEMILLAS = readFileSync(
-  join(__dirname, '../../../drizzle/migrations/0025_catalogo_multiarte.sql'),
-  'utf8',
-)
-  .replace(/^--(?!> ).*$/gm, '')
-  .split('--> statement-breakpoint')
-  .filter((sql) => /^\s*(INSERT|UPDATE)/.test(sql))
-  .join('\n');
 
 const grade = (name = 'Blanco', color = '#f3f1e8') => ({
   name,
@@ -136,9 +129,7 @@ describe('Catálogo · permisos, herencia y relevo en PostgreSQL', () => {
 
   beforeEach(async () => {
     const { pg, database } = base;
-    await pg.exec(
-      'TRUNCATE ecosystem.users, ecosystem.organizations, ecosystem.martial_arts CASCADE',
-    );
+    await pg.exec(VACIAR);
     await database.insert(schema.users).values(
       [superadmin, manager, federationAdmin, leagueTeacher, outsider].map(
         ({ sub, is_super_admin }) => ({
@@ -166,7 +157,7 @@ describe('Catálogo · permisos, herencia y relevo en PostgreSQL', () => {
       { userId: leagueTeacher.sub, orgId: league, role: 'maestro' },
       { userId: outsider.sub, orgId: otherClub, role: 'owner' },
     ]);
-    await pg.exec(SEMILLAS);
+    await pg.exec(SEMILLAS_DEL_CATALOGO);
   });
 
   const template = async (listId = plantillaTaekwondo) =>
@@ -435,18 +426,50 @@ describe('Catálogo · permisos, herencia y relevo en PostgreSQL', () => {
     expect(await enUso(club)).toBeNull();
 
     const own = await service.createList(manager, create(club));
-    expect(await enUso(club)).toBeNull();
+    expect(await enUso(club)).toBe(own.id);
+    expect(await enUso(league)).toBeNull();
+    await expect(
+      service.setOrganizationArt(manager, club, taekwondo, {
+        selectionMode: 'inherit',
+      }),
+    ).resolves.toEqual({
+      artId: taekwondo,
+      selectionMode: 'inherit',
+      resolvedListId: null,
+      inheritedListId: null,
+    });
     await expect(
       service.setOrganizationArt(manager, club, taekwondo, {
         selectionMode: 'list',
         gradeListId: own.id,
       }),
-    ).resolves.toEqual({ artId: taekwondo, resolvedListId: own.id });
+    ).resolves.toMatchObject({ selectionMode: 'list', resolvedListId: own.id });
+  });
+
+  it('enseñar un arte es haberlo elegido, y se puede dejar de enseñar', async () => {
+    const eleccion = async (artId: string) =>
+      (await service.organizationCatalog(manager, club)).selections.find(
+        (s) => s.artId === artId,
+      )!.selectionMode;
+    // Los clubes de antes enseñan hapkido; las federaciones no han dicho nada.
+    expect(await eleccion(hapkido)).toBe('inherit');
+    expect(await eleccion(taekwondo)).toBeNull();
+
+    await service.setOrganizationArt(manager, club, taekwondo, {
+      selectionMode: 'none',
+    });
+    expect(await eleccion(taekwondo)).toBe('none');
     await expect(
-      service.setOrganizationArt(manager, club, taekwondo, {
-        selectionMode: 'inherit',
-      }),
-    ).resolves.toEqual({ artId: taekwondo, resolvedListId: null });
+      service.removeOrganizationArt(manager, club, taekwondo),
+    ).resolves.toMatchObject({
+      selectionMode: null,
+      inheritedListId: plantillaTaekwondo,
+    });
+    expect(await eleccion(taekwondo)).toBeNull();
+    await expect(
+      service.removeOrganizationArt(outsider, club, hapkido),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(await eleccion(hapkido)).toBe('inherit');
   });
 
   it('un club de los que ya había sigue con su hapkido, y con el de su federación cuando lo publique', async () => {
@@ -483,7 +506,7 @@ describe('Catálogo · permisos, herencia y relevo en PostgreSQL', () => {
     expect(await enUso(club)).toBe(plantillaTaekwondo);
   });
 
-  it('publicar pone la lista en uso en la federación; corregir otra que ya estaba, no', async () => {
+  it('publicar una lista la pone en uso; corregir otra que ya estaba, no', async () => {
     const first = await service.createList(federationAdmin, create(federation));
     const second = await service.createList(
       federationAdmin,

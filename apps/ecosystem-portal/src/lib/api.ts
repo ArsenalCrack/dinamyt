@@ -633,7 +633,14 @@ export const grantAccessAPI = async (
   (await api.post(`/organizations/${orgId}/grant-access`, data)).data;
 export const crearClubHijoAPI = async (
   parentId: string,
-  data: { name: string; type: Organizacion['type']; city?: string; country?: string },
+  data: {
+    name: string;
+    type: Organizacion['type'];
+    city?: string;
+    country?: string;
+    /** Las artes que enseña. De ellas salen los cinturones de sus alumnos. */
+    artIds?: string[];
+  },
 ) => (await api.post(`/organizations/${parentId}/hijas`, data)).data;
 export const setOrgActivaAPI = async (orgId: string, isActive: boolean) =>
   (await api.patch(`/organizations/${orgId}`, { isActive })).data;
@@ -649,6 +656,7 @@ export const crearOrganizacionAPI = async (data: {
   delegationCountry?: string;
   email?: string;
   phone?: string;
+  artIds?: string[];
 }): Promise<Organizacion> => (await api.post('/organizations', data)).data;
 /** Una página de miembros, con el total para poder decir «21–40 de 137». */
 export interface PaginaMiembros {
@@ -1299,6 +1307,7 @@ export const crearMiClubAPI = async (data: {
   phone?: string;
   logoUrl?: string;
   socialLinks?: string[];
+  artIds?: string[];
 }) => (await api.post('/organizations/mi-club', data)).data;
 
 // ── Catálogo geográfico ─────────────────────────────────────────────────────

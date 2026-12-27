@@ -17,6 +17,7 @@ import { soloTelefono, comprimirAvatar,
 import { nombreRol } from '@/lib/roles';
 import { Avatar } from '@/components/Avatar';
 import { PaisCiudad } from '@/components/PaisCiudad';
+import { usePreguntaArtes } from '@/components/PreguntaArtes';
 import { Ampliable } from '@/components/VisorImagen';
 import { useI18n } from '@/lib/i18n';
 import { Cargando } from '@/components/Cargando';
@@ -70,6 +71,7 @@ export default function MiClubPage() {
     red1: '',
     red2: '',
   });
+  const artes = usePreguntaArtes();
   const [creando, setCreando] = useState(false);
   const inputLogo = useRef<HTMLInputElement>(null);
 
@@ -102,10 +104,13 @@ export default function MiClubPage() {
 
   async function fundarClub(e: React.FormEvent) {
     e.preventDefault();
+    const artIds = artes.responder();
+    if (!artIds) return;
     setCreando(true);
     setMsg('');
     try {
       await crearMiClubAPI({
+        artIds,
         name: nuevo.name.trim(),
         city: nuevo.city.trim() || undefined,
         country: nuevo.country || undefined,
@@ -254,6 +259,7 @@ export default function MiClubPage() {
                 ciudad={nuevo.city}
                 onChange={(country, city) => setNuevo({ ...nuevo, country, city })}
               />
+              {artes.pregunta}
               <label className="block text-sm">
                 <span className="text-muted">Red social (enlace)</span>
                 <input

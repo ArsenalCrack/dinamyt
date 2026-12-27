@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { esUuid } from '../../common/validacion';
 
 export const GRADE_FAMILIES = [
   'local',
@@ -86,12 +87,7 @@ function text(
 }
 
 export function catalogUuid(value: unknown, label: string): string {
-  if (
-    typeof value !== 'string' ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      value,
-    )
-  ) {
+  if (!esUuid(value)) {
     throw new BadRequestException(`Identificador no válido: ${label}.`);
   }
   return value.toLowerCase();

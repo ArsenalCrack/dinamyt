@@ -39,6 +39,7 @@ export function EditorLista({
   lista,
   arte,
   orgId,
+  publicarDetalle,
   onCerrar,
   onGuardado,
   onRecargar,
@@ -48,6 +49,8 @@ export function EditorLista({
   arte: ArteCatalogo;
   /** De quién es la lista; `null` si es una plantilla de DINAMYT. */
   orgId: string | null;
+  /** Qué pasa al publicarla: no es lo mismo en un club que en una federación. */
+  publicarDetalle: ClaveTexto;
   onCerrar: () => void;
   onGuardado: (lista: ListaGrados) => void;
   onRecargar: () => void;
@@ -152,7 +155,7 @@ export function EditorLista({
     }
     return confirmar({
       titulo: t('catalog.publicarTitulo'),
-      detalle: t(orgId ? 'catalog.publicarDetalleOrg' : 'catalog.publicarDetalleAdmin'),
+      detalle: t(publicarDetalle),
       textoOk: t('catalog.publicar'),
       textoCancelar: t('comun.cancelar'),
     });

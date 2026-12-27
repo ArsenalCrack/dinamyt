@@ -88,8 +88,18 @@ export function validarFechaNacimiento(fecha: Date) {
   return fecha;
 }
 
+/** Con forma de UUID. Otra cosa contra una columna `uuid` es un 500. */
+export function esUuid(valor: unknown): valor is string {
+  return (
+    typeof valor === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      valor,
+    )
+  );
+}
+
 /**
- * El grado de una persona en una disciplina, y desde cuándo la entrena.
+ * El cinturón de una persona en un arte, y desde cuándo lo entrena.
  *
  * `undefined` es «no lo toques» y `null` es «bórralo»: los dos pasan. Los topes
  * son los de las columnas de `user_disciplines`; sin mirarlos aquí, un texto
@@ -98,6 +108,7 @@ export function validarFechaNacimiento(fecha: Date) {
 export function validarGrado<
   T extends {
     discipline: string;
+    gradeId?: string | null;
     currentGrade?: string | null;
     since?: string | null;
   },
@@ -110,6 +121,11 @@ export function validarGrado<
   if (!cabe(datos?.discipline, 80)) {
     throw new BadRequestException(
       'Indica una disciplina de hasta 80 caracteres.',
+    );
+  }
+  if (datos.gradeId != null && !esUuid(datos.gradeId)) {
+    throw new BadRequestException(
+      'El cinturón no es válido: elígelo de la lista del club.',
     );
   }
   if (datos.currentGrade != null && !cabe(datos.currentGrade, 50)) {

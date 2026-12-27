@@ -688,21 +688,33 @@ export const organizationArts = eco.table(
   ],
 );
 
-// ── Tabla: user_disciplines (grado/cinturón por disciplina) ──────────────────
-// Atributo de la persona (Campeonatos también lo usa para categorizar). Las
-// promociones las hace el maestro del club. Una disciplina por ahora en la UI,
-// pero el modelo ya soporta varias.
-export const userDisciplines = eco.table('user_disciplines', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id')
-    .notNull()
-    .references(() => users.id),
-  discipline: varchar('discipline', { length: 80 }).notNull(),
-  currentGrade: varchar('current_grade', { length: 50 }),
-  since: date('since'),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
-});
+// ── Tabla: user_disciplines (las artes que entrena alguien y su cinturón) ────
+// La fila dice que entrena ese arte; sin grado, que todavía no tiene cinturón.
+// Las promociones las hace el maestro del club.
+export const userDisciplines = eco.table(
+  'user_disciplines',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    /** El `slug` del arte (`martial_arts`). */
+    discipline: varchar('discipline', { length: 80 }).notNull(),
+    /** Vacío con `currentGrade` puesto: un texto de antes sin grado que lo empareje. */
+    gradeId: uuid('grade_id').references(() => grades.id),
+    // El nombre y el puesto que tenía al otorgarlo: si la lista cambia después,
+    // estos no.
+    currentGrade: varchar('current_grade', { length: 50 }),
+    gradeOrder: integer('grade_order'),
+    /** Desde cuándo entrena este arte. No es cuándo obtuvo el cinturón. */
+    since: date('since'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_user_disciplines_user_art').on(t.userId, t.discipline),
+  ],
+);
 
 // ── Tabla: subscription_plans ──────────────────────────────────────────────
 export const subscriptionPlans = eco.table('subscription_plans', {

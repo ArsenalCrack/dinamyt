@@ -10,6 +10,7 @@ import {
   pendingRegistrations,
 } from '../../db/schema';
 import { eq, and, gt, lt, inArray, isNull, sql } from 'drizzle-orm';
+import { cinturonesDelAviso, disciplinasDe } from '../../common/disciplinas';
 import { ROLES_GESTOR } from '../../common/roles';
 import { normalizarCorreo } from '../../common/validacion';
 import {
@@ -18,6 +19,7 @@ import {
   decryptField,
 } from '../../common/crypto';
 import { espejarPersona, espejarContrasena } from '../../common/espejo-membresias';
+import { artesDePersona, cinturonElegido } from '../catalog/artes-de-la-org';
 import * as bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
 
@@ -309,7 +311,8 @@ export class UsersService {
     return rest;
   }
 
-  // Perfil completo: datos de la persona + disciplinas (grado) + acudientes.
+  // Perfil completo: datos de la persona + las artes que entrena, con su
+  // cinturón + las que se enseñan en sus clubes, con sus listas + acudientes.
   /**
    * Solo el tema y el idioma, tal como están AHORA en la cuenta.
    *
@@ -345,17 +348,15 @@ export class UsersService {
   async getProfile(id: string) {
     const user = await this.findById(id);
     if (!user) return null;
-    const disciplines = await db
-      .select()
-      .from(userDisciplines)
-      .where(eq(userDisciplines.userId, id));
+    const disciplines = await disciplinasDe(id);
+    const arts = await artesDePersona(id);
     const guardians = await db
       .select()
       .from(userGuardians)
       .where(eq(userGuardians.minorUserId, id));
     const safe = this.strip(user) as Record<string, unknown> | null;
     if (safe) safe.medicalNotes = decryptField(user.medicalNotes);
-    return { ...safe, disciplines, guardians };
+    return { ...safe, disciplines, arts, guardians };
   }
 
   // Actualiza los campos editables del perfil (nunca email/documento/contraseña).
@@ -444,66 +445,76 @@ export class UsersService {
     return this.strip(row);
   }
 
-  // Upsert de la disciplina y su grado (una por (usuario, disciplina)). El grado
-  // lo cambia el maestro (promociones); el modelo ya soporta varias disciplinas.
+  /**
+   * El cinturón de una persona en un arte, y desde cuándo lo entrena. Lo cambia
+   * su maestro.
+   *
+   * `undefined` es «no lo toques» y `null` es «bórralo»: con la fila y sin
+   * cinturón, entrena ese arte y todavía no tiene. Para «ya no lo entrena» está
+   * `quitarDisciplina`.
+   */
   async setDiscipline(
     userId: string,
-    data: { discipline: string; currentGrade?: string | null; since?: string | null },
+    data: {
+      discipline: string;
+      gradeId?: string | null;
+      currentGrade?: string | null;
+      since?: string | null;
+    },
   ) {
-    const existing = await db
-      .select()
-      .from(userDisciplines)
-      .where(
-        and(
-          eq(userDisciplines.userId, userId),
-          eq(userDisciplines.discipline, data.discipline),
-        ),
-      )
-      .limit(1);
-
-    if (existing[0]) {
-      // `undefined` es «no lo toques» y `null` es «bórralo»: con `??` los dos
-      // significaban lo mismo y no había forma de quitar una fecha mal puesta.
-      const [row] = await db
-        .update(userDisciplines)
-        .set({
-          ...(data.currentGrade !== undefined && { currentGrade: data.currentGrade }),
-          ...(data.since !== undefined && { since: data.since }),
-          updatedAt: new Date(),
-        })
-        .where(eq(userDisciplines.id, existing[0].id))
-        .returning();
-      this.espejarGrado(row);
-      return row;
-    }
-
-    const [row] = await db
-      .insert(userDisciplines)
-      .values({
-        userId,
-        discipline: data.discipline,
-        currentGrade: data.currentGrade ?? null,
-        since: data.since ?? null,
-      })
-      .returning();
-    this.espejarGrado(row);
+    const row = await this.guardarDisciplina(userId, data.discipline, {
+      ...cinturonElegido(await artesDePersona(userId), data),
+      ...(data.since !== undefined && { since: data.since }),
+    });
+    await this.espejarCinturones(userId);
     return row;
   }
 
+  /** Lo guarda sin avisar a Membresías ni mirar la lista: eso, quien llama. */
+  async guardarDisciplina(
+    userId: string,
+    discipline: string,
+    cambios: Partial<
+      Pick<
+        typeof userDisciplines.$inferInsert,
+        'gradeId' | 'currentGrade' | 'gradeOrder' | 'since'
+      >
+    >,
+  ) {
+    const [row] = await db
+      .insert(userDisciplines)
+      .values({ userId, discipline, ...cambios })
+      .onConflictDoUpdate({
+        target: [userDisciplines.userId, userDisciplines.discipline],
+        set: { ...cambios, updatedAt: new Date() },
+      })
+      .returning();
+    return row;
+  }
+
+  /** Ya no entrena este arte: se va la fila, con su cinturón y su antigüedad. */
+  async quitarDisciplina(userId: string, discipline: string) {
+    const quitadas = await db
+      .delete(userDisciplines)
+      .where(
+        and(
+          eq(userDisciplines.userId, userId),
+          eq(userDisciplines.discipline, discipline),
+        ),
+      )
+      .returning({ id: userDisciplines.id });
+    if (quitadas.length) await this.espejarCinturones(userId);
+    return { ok: true };
+  }
+
   /**
-   * El grado y la antigüedad van al carnet que imprime Membresías: cambiarlos
-   * aquí y que allí siguieran los anteriores era justo lo que hacía dudar de
-   * cuál de los dos era el bueno.
-   *
-   * Solo los de hapkido: allí cabe un cinturón por persona, y el de otro arte
-   * lo pisaría (fase 2 de `PLAN-MULTIARTE.md`).
+   * Los cinturones van al carnet que imprime Membresías: cambiarlos aquí y que
+   * allí siguieran los anteriores era justo lo que hacía dudar de cuál de los
+   * dos era el bueno. Van todos los de la persona, no solo el que cambió: al
+   * otro lado se reemplazan enteros.
    */
-  private espejarGrado(fila: typeof userDisciplines.$inferSelect) {
-    if (fila.discipline.toLowerCase() !== 'hapkido') return;
-    espejarPersona(fila.userId, {
-      belt: fila.currentGrade,
-      trainsSince: fila.since,
-    });
+  private async espejarCinturones(userId: string) {
+    espejarPersona(userId, await cinturonesDelAviso(userId));
   }
 
   // Vincula un acudiente a un menor (idempotente).

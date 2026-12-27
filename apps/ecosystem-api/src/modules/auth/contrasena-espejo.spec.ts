@@ -20,6 +20,9 @@ import { sesionesFalsas } from './sesiones.doble.spec';
  * la contraseña cambia de verdad, y que NO salga cuando no ha cambiado nada.
  */
 
+// Sin la base: al cargarla se lee el `.env`, y con él vuelve la dirección de
+// Membresías que estas pruebas quitan.
+jest.mock('../../db', () => ({ db: {} }));
 jest.mock('../../common/espejo-membresias', () => ({
   espejarContrasena: jest.fn(),
   espejarPersona: jest.fn(),

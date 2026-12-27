@@ -22,9 +22,9 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 
 | Pieza | Estado |
 |---|---|
-| Portal + identidad | En la VPS con `251397f` (26 dic): el catálogo de artes y cinturones, con la migración 0025. Lo que `main` lleva por delante no cambia nada en el servidor. La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
+| Portal + identidad | En la VPS con `251397f` (26 dic): el catálogo de artes y cinturones, con la migración 0025. `main` lleva por delante, sin desplegar, los avisos del plan (`OPERAR.md` §4.5) y la fase 2 de varias artes (tarea 1). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
 | Campeonatos | En la VPS con `8af4e64` (15 oct): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y los estilos compartidos al día |
-| Membresías | En la VPS con `23e9bc6` (15 oct): eliminar a alguien del club, la baja de cuentas, la línea de IA en el pie y los estilos compartidos al día |
+| Membresías | En la VPS con `23e9bc6` (15 oct): eliminar a alguien del club, la baja de cuentas, la línea de IA en el pie y los estilos compartidos al día. `main` lleva por delante lo mismo que el portal |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
 | Fotos en disco | **Encendidas**: `MEDIA_PUBLIC_URL` y `MEDIA_DIR` puestos, 30 imágenes en `/srv/dinamyt-media`. Las sirve Node, no Caddy |
 | Respaldos diarios | **Funcionan desde el 13 oct**: `dinamyt-respaldo.timer` a las 03:00. El primero pesa 718 KB (53 tablas con datos, `pg_restore` lo lee) y lleva 30 archivos de 30. La copia fuera del servidor es **automática desde el 15 oct**: una tarea de Windows en tu PC, los domingos, que guarda 8 (`OPERAR.md` §2.5) |
@@ -58,8 +58,8 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 **Por qué este orden.** El 0 va delante porque es lo único de la lista que
 puede acabar en un reclamo ante la SIC: lo que la política promete tiene que
 sostenerlo el código, y lo que falta ahí es tuyo (0.1). El 1 es la prioridad
-que pusiste el 31 de octubre: el catálogo ya está en producción y sigue
-Membresías. Del 2 al 4 cuestan minutos y cierran riesgos que ya existen hoy. El
+que pusiste el 31 de octubre: el catálogo ya está en producción y Membresías,
+escrita y por desplegar. Del 2 al 4 cuestan minutos y cierran riesgos que ya existen hoy. El
 5 y el 6 son seguridad de lo que está en producción todos los días. La
 arquitectura del evento ya está entera en código —el candado de sede y la
 publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano de
@@ -225,8 +225,7 @@ revisores: fallos y calidad). Lo de antes de fusionar se hizo; esto quedó:
   `global-error.tsx` no lleva `<meta name="viewport">`.
 - Menores: `CAMPEONATOS_URL` definida cinco veces; `'en' ? 'en-US' : 'es-CO'`
   cinco veces; `layout.tsx` repite el título y la descripción; `iniciales.ts`
-  sin prueba; el `?? 'hapkido'` de perfil y de la ficha del miembro, repetido
-  (va con la fase 2 de `PLAN-MULTIARTE.md`).
+  sin prueba.
 
 ### 0.7 · Lo que thermos dejó para después (26 dic, el catálogo)
 
@@ -313,7 +312,10 @@ un plan de pago cubre todas las artes del club.
 El catálogo de artes y listas de cinturones (fase 1) ya está en producción:
 `OPERAR.md` §4.26. Faltan:
 
-- **Fase 2, Membresías**: el club elige sus artes y sus cinturones.
+- **Fase 2, Membresías**: el club elige sus artes y sus cinturones. Escrita y
+  recorrida en pantalla el 26 dic (`OPERAR.md` §4.27); **falta desplegarla**, y
+  una versión después, quitar lo que quedó por si había que volver atrás. El
+  orden y la limpieza, en el plan.
 - **Fase 3, Campeonatos**: el campeonato elige arte, reglamento y modalidades.
 - **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
 
@@ -642,6 +644,8 @@ operar un club entero gratis.
 |---|---|---|
 | **El PIN deja marcar asistencia a quien tiene el acceso cortado** | `POST /checkin` con PIN busca la membresía y no mira `users.is_active`; el carnet QR sí (`ensureMembership`). Visto el 14 oct | `membresias-api/src/routes/checkin.ts`, la rama `type === 'pin'` |
 | **Ensayar la restauración de los archivos** del respaldo (`archivos-AAAA-MM-DD.tar.gz`: las fotos) | La base se restauró entera el 26 dic (MONTAR-VPS fase 5); de los archivos solo se sabe que el paquete se abre | MONTAR-VPS §5 y §10.1 |
+| **Lo que el maestro escribe al inscribir en Membresías no llega entero al portal** | El alta lleva nombre, correo, teléfono y cinturones; el nacimiento, el tipo de sangre y el contacto de emergencia se quedan en Membresías, y la ficha del portal nace sin ellos. Visto el 26 dic | `membresias-api/src/routes/users.ts` y `POST /sync/alta` |
+| **El primer clic en un desplegable a veces lo cierra** | Si el campo de antes tiene un texto más largo que su casilla (un correo), al perder el foco se desplaza, y el desplegable lo toma por un desplazamiento de la página. Hay que pulsar dos veces. Visto el 26 dic en Membresías; el portal usa el mismo componente, sin comprobar | `SelectMenu.tsx`, en las dos webs |
 | Las seis columnas de **día** a tipo `date` | `birth_date` (×2) y los `starts_at`/`ends_at` de las suscripciones siguen como `timestamp` a medianoche. No corre prisa; va con su cambio en `common/ciclo.ts` | `OPERAR.md` §5.1-bis |
 | El **selector de apps** dentro de cada app | Hoy se salta de una app a otra pasando por el portal. Necesita saber qué abre cada quien (§4.2) | Las cuatro webs |
 | Las **cuentas viejas de Campeonatos con contraseña propia** | Siguen entrando por el login local aunque su club deje de pagar (D10). Y los dos extras de entonces: avisar al arrancar cuántas cuentas conservan contraseña usable, y en internet dejar el formulario de contraseña debajo de un enlace discreto («entrar sin DINAMYT») | `dinamyt-combat` |

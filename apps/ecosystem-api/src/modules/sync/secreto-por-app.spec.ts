@@ -15,6 +15,9 @@
  */
 
 jest.mock('../../db', () => ({ db: {} }));
+jest.mock('../../common/disciplinas', () => ({
+  cinturonesDelAviso: () => Promise.resolve({ belts: [], trainsSince: null }),
+}));
 
 import { NotFoundException, UnauthorizedException, BadRequestException } from '@nestjs/common';
 import { SyncController } from './sync.controller';
