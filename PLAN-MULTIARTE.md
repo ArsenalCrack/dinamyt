@@ -14,10 +14,9 @@
 
 ## Siguiente paso
 
-**Desplegar la fase 2**, que está escrita y recorrida en pantalla (26 dic 2026),
-y seguir con la 3. El catálogo (fase 1) ya está en producción: cómo funciona, en
-`OPERAR.md` §4.26; lo que su revisión dejó para después, en la hoja de ruta
-(0.7).
+**La fase 3, Campeonatos.** El catálogo (fase 1) y Membresías (fase 2) ya están en
+producción: cómo funcionan, en `OPERAR.md` §4.26 y §4.27; lo que la revisión del
+catálogo dejó para después, en la hoja de ruta (0.7).
 
 Las referencias de competición y las plantillas de grados están en
 [docs/multiarte/referencias.md](docs/multiarte/referencias.md), con autor,
@@ -70,8 +69,8 @@ se han incorporado sus plantillas ni reglamentos a la aplicación.
 | Fase | Qué | Estado |
 |---|---|---|
 | 1 | El catálogo: artes y listas de cinturones, en el ecosistema | En producción desde el 26 dic 2026 |
-| 2 | Membresías: el club elige sus artes y sus cinturones | Escrita y probada; falta desplegarla |
-| 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | La siguiente; es la más grande |
+| 2 | Membresías: el club elige sus artes y sus cinturones | En producción desde el 27 dic 2026; queda su limpieza |
+| 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | En curso; es la más grande |
 | 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
 
 ## Dónde estamos (26 dic 2026)
@@ -84,31 +83,12 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 | Textos de Campeonatos que dicen hapkido | Descripción, manifiesto, pie, pantalla del juez y encabezado de reportes («Global Hapkido Association»). Hoy son verdad: cambian en la fase 3 | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166`, `backend/app/api/reportes.py:906` |
 | Academy | **Ya es multiarte en su base**: `martial_arts` (con federación), `grades` (orden y `group_name`, el mismo grupo de Campeonatos) y `teacher_martial_arts` | `packages/academy-db/src/schema/artes.ts` |
 
-## Fase 2 · Membresías
+## Fase 2 · Lo que queda: la limpieza
 
-Cómo funciona, en `OPERAR.md` §4.27. Se recorrió con las dos versiones a la vez
-y una base ficticia con datos de antes: un club de taekwondo nace, ajusta su
-lista, inscribe a un alumno y su carnet lo imprime; y al de hapkido que ya
-existía solo le cambian el pie (ya no dice «Hapkido») y el cinturón que no está
-en su lista, que antes salía como «—».
-
-**Para desplegar, seguidas y en este orden** (`OPERAR.md` §1.2):
-
-1. **Membresías**, que entiende el aviso viejo y el nuevo. Migra sola al
-   arrancar (`0023`).
-2. **El ecosistema**, con `pnpm db:migrar` antes de reiniciar (`0026`). Entre uno
-   y otro, el cinturón que se ponga al inscribir en Membresías no llega al
-   portal; lo demás sigue como estaba.
-3. **«Sincronizar ahora»** en `/admin`, para no esperar al reloj de la mañana.
-
-- Si una federación ya publicó su lista ese día, los clubes que heredan cambian
-  de lista: avisarle antes.
-- **Hasta desplegarla no se renombran los once grados de hapkido**: es lo que
-  enlaza los cinturones de antes.
-
-**Una versión después**, cuando nadie vaya a volver atrás, borrar en Membresías
-`users.belt`, que ya no lee nadie, y lo que entiende el aviso viejo
-(`cinturonDeAntes` y el `belt` de `/sync/persona`).
+Cómo funciona, en `OPERAR.md` §4.27. Cuando nadie vaya a volver a la versión de
+antes del 27 de diciembre, borrar en Membresías `users.belt`, que ya no lee nadie,
+y lo que entiende el aviso viejo (`cinturonDeAntes` y el `belt` de
+`/sync/persona`).
 
 ## Fase 3 · Campeonatos
 

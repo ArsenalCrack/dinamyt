@@ -16,15 +16,15 @@
 
 ## Dónde estamos
 
-*(26 de diciembre de 2026: las tres versiones, los seis servicios activos y el
+*(27 de diciembre de 2026: las tres versiones, los seis servicios activos y el
 respaldo de esa madrugada, comprobados por SSH. Las demás configuraciones de
 esta tabla conservan su comprobación del 15 de octubre.)*
 
 | Pieza | Estado |
 |---|---|
-| Portal + identidad | En la VPS con `251397f` (26 dic): el catálogo de artes y cinturones, con la migración 0025. `main` lleva por delante, sin desplegar, los avisos del plan (`OPERAR.md` §4.5) y la fase 2 de varias artes (tarea 1). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
+| Portal + identidad | En la VPS con `dee4712` (27 dic): el catálogo de artes y cinturones, un cinturón por arte (migración 0026) y los avisos del plan vencido (`OPERAR.md` §4.5). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
 | Campeonatos | En la VPS con `8af4e64` (15 oct): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y los estilos compartidos al día |
-| Membresías | En la VPS con `23e9bc6` (15 oct): eliminar a alguien del club, la baja de cuentas, la línea de IA en el pie y los estilos compartidos al día. `main` lleva por delante lo mismo que el portal |
+| Membresías | En la VPS con `5ec8baf` (27 dic): las artes del club, un cinturón por arte (migración 0023) y el reloj de avisos, que se salta los clubes en pausa |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
 | Fotos en disco | **Encendidas**: `MEDIA_PUBLIC_URL` y `MEDIA_DIR` puestos, 30 imágenes en `/srv/dinamyt-media`. Las sirve Node, no Caddy |
 | Respaldos diarios | **Funcionan desde el 13 oct**: `dinamyt-respaldo.timer` a las 03:00. El primero pesa 718 KB (53 tablas con datos, `pg_restore` lo lee) y lleva 30 archivos de 30. La copia fuera del servidor es **automática desde el 15 oct**: una tarea de Windows en tu PC, los domingos, que guarda 8 (`OPERAR.md` §2.5) |
@@ -58,8 +58,8 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 **Por qué este orden.** El 0 va delante porque es lo único de la lista que
 puede acabar en un reclamo ante la SIC: lo que la política promete tiene que
 sostenerlo el código, y lo que falta ahí es tuyo (0.1). El 1 es la prioridad
-que pusiste el 31 de octubre: el catálogo ya está en producción y Membresías,
-escrita y por desplegar. Del 2 al 4 cuestan minutos y cierran riesgos que ya existen hoy. El
+que pusiste el 31 de octubre: el catálogo y Membresías ya están en producción, y
+sigue Campeonatos. Del 2 al 4 cuestan minutos y cierran riesgos que ya existen hoy. El
 5 y el 6 son seguridad de lo que está en producción todos los días. La
 arquitectura del evento ya está entera en código —el candado de sede y la
 publicación en vivo, `OPERAR.md` §4.25—; lo que le falta es la prueba a mano de
@@ -309,14 +309,13 @@ están en [docs/multiarte/referencias.md](docs/multiarte/referencias.md),
 investigadas por encargo del dueño el 15 nov. Se empieza por taekwondo WT;
 un plan de pago cubre todas las artes del club.
 
-El catálogo de artes y listas de cinturones (fase 1) ya está en producción:
-`OPERAR.md` §4.26. Faltan:
+El catálogo de artes y listas de cinturones (fase 1) y Membresías, con un
+cinturón por arte (fase 2), ya están en producción: `OPERAR.md` §4.26 y §4.27.
+Faltan:
 
-- **Fase 2, Membresías**: el club elige sus artes y sus cinturones. Escrita y
-  recorrida en pantalla el 26 dic (`OPERAR.md` §4.27); **falta desplegarla**, y
-  una versión después, quitar lo que quedó por si había que volver atrás. El
-  orden y la limpieza, en el plan.
 - **Fase 3, Campeonatos**: el campeonato elige arte, reglamento y modalidades.
+- **La limpieza de la fase 2**, una versión después: en Membresías, quitar lo que
+  quedó por si había que volver atrás. Qué, en el plan.
 - **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
 
 **Hecho cuando:** un club de taekwondo usa Membresías y Campeonatos con sus
