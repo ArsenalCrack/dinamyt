@@ -2180,7 +2180,7 @@ function Vencimientos({
               !(await confirmar({
                 titulo: '¿Mandar el aviso de vencimiento a los maestros?',
                 detalle:
-                  'Les llega un correo a los clubes con la suscripción vencida o por vencer. No se repite el mismo aviso antes de una semana, pero el que salga ya no se puede recoger.',
+                  'Les llega un correo a los clubes con la suscripción por vencer, vencida o suspendida. Que venció o que está suspendida se dice una sola vez, y el que salga ya no se puede recoger.',
                 textoOk: 'Mandar los avisos',
               }))
             ) {
@@ -2198,7 +2198,7 @@ function Vencimientos({
           }}
           disabled={ocupado}
           className="btn btn-outline btn-sm"
-          title="Manda el correo de vencimiento a los maestros. No repite el mismo aviso antes de una semana."
+          title="Manda el correo de vencimiento a los maestros. No repite el que ya se mandó."
         >
           Avisar a los maestros
         </button>

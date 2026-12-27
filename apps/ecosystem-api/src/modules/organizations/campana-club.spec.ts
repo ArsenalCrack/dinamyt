@@ -225,6 +225,7 @@ describe('La campana del club · lo que ya está hecho desaparece', () => {
     // · `plan_por_vencer` y `plan_vencido`, al pagar — y por eso `renovar`
     //   llama a `resolverPor`. Un «tu plan vence en 5 días» que sigue ahí una
     //   semana después de haber pagado es lo que enseña a ignorar la campana.
+    // · `plan_suspendido`, al reactivarlo (`updateStatus`) o al pagar.
     //
     // Los demás son noticias —entró alguien, se fue alguien, recibimos tu
     // pago— y no piden nada: se leen y se quedan.
@@ -232,6 +233,7 @@ describe('La campana del club · lo que ya está hecho desaparece', () => {
       'solicitud_entrada',
       'plan_por_vencer',
       'plan_vencido',
+      'plan_suspendido',
     ]);
   });
 });

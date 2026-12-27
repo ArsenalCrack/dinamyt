@@ -280,32 +280,15 @@ están en `OPERAR.md` §4.5, §4.16, §4.18 y §4.19.
 - **Un club puede pagar lo que su federación ya le da** y nada lo avisa (§4.5).
 - **«Activa y sin vencer» está escrita cuatro veces en la API** y otras dos en el
   portal, y las personales repiten casi las mismas rutas.
-
-**Los avisos con el plan vencido o suspendido** (lo pediste el 26 dic): al
-maestro no deben seguirle llegando los de la aplicación, solo los de su plan.
-Hoy pasa lo contrario:
-
-- El reloj diario de Membresías (`POST /notifications/cron`) recorre todos los
-  clubes activos sin mirar `plan_bloqueado_desde`. El maestro recibe su resumen
-  y los alumnos su «tu mensualidad venció», de una aplicación en pausa.
-- De un plan vencido se avisa cada semana, sin final. De uno suspendido, nunca:
-  `vencimientos()` lo salta.
-
-La propuesta:
-
-1. **Antes de vencer**, avisar como hoy.
-2. **Al vencer o al suspenderse**, un solo aviso, que diga cómo renovar.
-3. **Todo lo demás, callado hasta que renueve**, también para alumnos y
-   acudientes. Es una condición en la consulta de ese reloj, y al pagar se
-   reanuda sola: va primero.
-4. **Lo del portal** (alguien pide entrar, una invitación a un campeonato) se
-   queda en la campana y no suena en el celular. Este punto está por confirmar.
+- **El maestro no tiene dónde ver su plan.** Los avisos del plan llevan a
+  `/mi-organizacion#plan` y ese sitio no existe: por eso dicen a qué correo
+  escribir.
 
 **Dónde:** `admin/page.tsx` (2.500 líneas; partirlo ya está en 0.6),
 `FilaSuscripcion.tsx` y `PanelRecaudo.tsx` en el portal; `modules/subscriptions`
-y `modules/organizations` en la API. De las suscripciones solo tienen prueba
-abonar, corregir, borrar y renovar, y con una base simulada; crear, cotizar, los
-vencimientos, los avisos y el recaudo, ninguna.
+y `modules/organizations` en la API. De las suscripciones tienen prueba abonar,
+corregir, borrar y renovar, con una base simulada, y los avisos, con una de
+verdad; crear, cotizar y el recaudo, ninguna.
 
 **Cómo:** recorrerlo en pantalla con una base ficticia que tenga de todo
 (vencidas, sin pagar, con abonos, heredadas de una federación, un club sin

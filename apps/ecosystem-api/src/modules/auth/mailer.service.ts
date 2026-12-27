@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as nodemailer from 'nodemailer';
+import { correoDeSoporte } from '../../common/contacto';
+import type { ClaseDeAviso } from '../subscriptions/aviso-del-plan';
 
 /**
  * Correo transaccional del ecosistema.
@@ -243,7 +245,7 @@ export class MailerService {
   }
 
   private static soporte(): string {
-    return process.env.MAIL_REPLY_TO ?? 'soporte@dinamyt.org';
+    return correoDeSoporte();
   }
 
   /** Un `<` en el nombre de alguien no puede convertirse en etiqueta HTML. */
@@ -723,7 +725,7 @@ export class MailerService {
   }
 
   /**
-   * La suscripción del club está por vencer, o ya venció.
+   * La suscripción del club está por vencer, ya venció o quedó suspendida.
    *
    * ── Por qué esto lo recibe el maestro y no el alumno ──
    *
@@ -743,6 +745,7 @@ export class MailerService {
     nombre?: string | null;
     club: string;
     plan: string;
+    clase: ClaseDeAviso;
     /** 'YYYY-MM-DD'. */
     venceEl: string;
     /** Días que faltan. Negativo si ya venció. */
@@ -750,12 +753,11 @@ export class MailerService {
   }): Promise<boolean> {
     if (!this.transporter) {
       this.logger.warn(
-        `[SIN CORREO] Vencimiento de ${datos.club} (${datos.venceEl}) para ${datos.to}`,
+        `[SIN CORREO] Plan de ${datos.club}, ${datos.clase} (${datos.venceEl}), para ${datos.to}`,
       );
       return false;
     }
 
-    const vencida = datos.dias < 0;
     const club = MailerService.escapar(datos.club);
     const plan = MailerService.escapar(datos.plan);
     const saludo = (datos.nombre ?? '').trim().split(/\s+/)[0] || null;
@@ -772,19 +774,40 @@ export class MailerService {
     })();
 
     const cuantos = Math.abs(datos.dias);
-    const plazo = vencida
-      ? `Venció hace ${cuantos} ${cuantos === 1 ? 'día' : 'días'}`
-      : cuantos === 0
-        ? 'Vence hoy'
-        : `Vence en ${cuantos} ${cuantos === 1 ? 'día' : 'días'}`;
+    const cuantosDias = `${cuantos} ${cuantos === 1 ? 'día' : 'días'}`;
 
-    const cuerpo = vencida
+    // Lo único que cambia entre los dos cierres es qué pasó y cómo se nombra.
+    const cierre = {
+      POR_VENCER: null,
+      VENCIDA: {
+        etiqueta: 'Suscripción vencida',
+        titulo: `Venció hace ${cuantosDias}`,
+        asunto: `La suscripción de ${datos.club} venció`,
+        quePaso: `venció el ${fecha}`,
+        mientras: 'Mientras esté vencida',
+        verbo: 'renovarla',
+      },
+      SUSPENDIDA: {
+        etiqueta: 'Suscripción suspendida',
+        titulo: 'Tu plan está suspendido',
+        asunto: `La suscripción de ${datos.club} está suspendida`,
+        quePaso: 'está suspendida',
+        mientras: 'Mientras siga suspendida',
+        verbo: 'reactivarla',
+      },
+    }[datos.clase];
+
+    const plazo =
+      cierre?.titulo ??
+      (cuantos === 0 ? 'Vence hoy' : `Vence en ${cuantosDias}`);
+
+    const cuerpo = cierre
       ? `<p style="margin:0;">La suscripción de <b>${club}</b> a DINAMYT
-           (<b>${plan}</b>) <b>venció el ${fecha}</b>.</p>
+           (<b>${plan}</b>) <b>${cierre.quePaso}</b>.</p>
          ${MailerService.aviso(
-           'Mientras esté vencida, tu club <b>no puede abrir las aplicaciones</b> desde DINAMYT. Tus datos y los de tus alumnos siguen todos ahí: no se borra nada.',
+           `${cierre.mientras}, tu club <b>no puede abrir las aplicaciones</b> desde DINAMYT. Tus datos y los de tus alumnos siguen todos ahí: no se borra nada.`,
          )}
-         <p style="margin:16px 0 0 0;">Para renovarla, escríbenos a
+         <p style="margin:16px 0 0 0;">Para ${cierre.verbo}, escríbenos a
            <a href="mailto:${MailerService.soporte()}" style="color:${MailerService.C.oro}; text-decoration:none;">${MailerService.soporte()}</a>
            y la reactivamos en cuanto quede el pago.</p>`
       : `<p style="margin:0;">La suscripción de <b>${club}</b> a DINAMYT
@@ -800,18 +823,16 @@ export class MailerService {
 
     return this.enviar(
       datos.to,
-      vencida
-        ? `La suscripción de ${datos.club} venció`
-        : `La suscripción de ${datos.club} vence el ${fecha}`,
+      cierre?.asunto ?? `La suscripción de ${datos.club} vence el ${fecha}`,
       MailerService.plantilla({
-        etiqueta: vencida ? 'Suscripción vencida' : 'Aviso de vencimiento',
+        etiqueta: cierre?.etiqueta ?? 'Aviso de vencimiento',
         titulo: plazo,
         avance: `${plazo}: ${datos.club} · ${datos.plan}.`,
         saludo,
         cuerpo,
         pie: `Recibes esto porque administras ${club} en DINAMYT.`,
       }),
-      `DINAMYT — ${plazo}\n\nLa suscripción de ${datos.club} (${datos.plan}) ${vencida ? 'venció' : 'vence'} el ${fecha}.\n\nEscríbenos a ${MailerService.soporte()} para renovarla.`,
+      `DINAMYT — ${plazo}\n\nLa suscripción de ${datos.club} (${datos.plan}) ${cierre?.quePaso ?? `vence el ${fecha}`}.\n\nEscríbenos a ${MailerService.soporte()} para ${cierre?.verbo ?? 'renovarla'}.`,
     );
   }
 

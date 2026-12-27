@@ -23,6 +23,8 @@
  * gente deja de mirarla — y entonces tampoco ve la que sí importaba.
  */
 
+import { correoDeSoporte } from './contacto';
+
 export const AVISOS_ORG = {
   /**
    * Alguien tecleó el código del club y está esperando respuesta.
@@ -77,6 +79,11 @@ export const AVISOS_ORG = {
     resoluble: true,
     href: '/mi-organizacion#plan',
   },
+  /** Le suspendieron el plan: la aplicación está cerrada. Se resuelve al reactivarlo. */
+  plan_suspendido: {
+    resoluble: true,
+    href: '/mi-organizacion#plan',
+  },
   /** Se registró un pago suyo. Noticia, no tarea: ya está hecho. */
   plan_pagado: {
     resoluble: false,
@@ -106,6 +113,14 @@ export type TipoAvisoOrg = keyof typeof AVISOS_ORG;
 export const AVISOS_RESOLUBLES = (
   Object.keys(AVISOS_ORG) as TipoAvisoOrg[]
 ).filter((k) => AVISOS_ORG[k].resoluble);
+
+/** Los que hablan del plan: con él vencido o suspendido, solo suenan éstos. */
+export const AVISOS_DEL_PLAN: readonly TipoAvisoOrg[] = [
+  'plan_por_vencer',
+  'plan_vencido',
+  'plan_suspendido',
+  'plan_pagado',
+];
 
 /**
  * A dónde lleva un aviso, con su hueco relleno.
@@ -186,10 +201,17 @@ export function textoDelAviso(
         body: `Tu plan vence ${cuando}${datos.importe ? ` · ${datos.importe}` : ''}.`,
       };
     }
+    // Estos dos salen UNA vez y no hay pantalla donde renovar, así que el propio
+    // aviso dice cómo.
     case 'plan_vencido':
       return {
         title,
-        body: 'Tu plan venció. Renuévalo para no perder el acceso.',
+        body: `Tu plan venció. Escribe a ${correoDeSoporte()} para renovarlo.`,
+      };
+    case 'plan_suspendido':
+      return {
+        title,
+        body: `Tu plan está suspendido. Escribe a ${correoDeSoporte()} para reactivarlo.`,
       };
     case 'plan_pagado':
       return {

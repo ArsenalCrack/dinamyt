@@ -2,7 +2,9 @@ import { Injectable, Logger } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '../../db';
 import { orgMembers, orgNotifications, organizations, users } from '../../db/schema';
+import { sinPlanEnPie } from '../../common/apps-de-la-org';
 import {
+  AVISOS_DEL_PLAN,
   AVISOS_RESOLUBLES,
   destinoDelAviso,
   textoDelAviso,
@@ -110,8 +112,16 @@ export class OrgNotificationsService {
        * esto no hace absolutamente nada. Aun así va dentro del `try` de
        * `avisar`, que existe para lo mismo: un aviso perdido es infinitamente
        * mejor que un 500 al maestro que estaba aceptando a un alumno.
+       *
+       * Con el plan del club vencido o suspendido solo suena lo de su plan: lo
+       * demás espera en la campana (OPERAR §4.5).
        */
-      await this.empujar(entrada, gestores.map((g) => g.userId));
+      if (
+        AVISOS_DEL_PLAN.includes(entrada.kind) ||
+        !(await sinPlanEnPie(entrada.orgId))
+      ) {
+        await this.empujar(entrada, gestores.map((g) => g.userId));
+      }
     } catch (e) {
       this.log.warn(
         `No se pudo escribir el aviso '${entrada.kind}' de ${entrada.orgId}: ` +

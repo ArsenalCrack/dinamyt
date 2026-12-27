@@ -682,13 +682,16 @@ main { animation: aparecer 0.3s ease; }
   font-size: 0.85rem;
   font-weight: 700;
 }
+/* Dos renglones y no uno: el de un plan vencido dice a qué correo escribir, y
+   cortado con puntos suspensivos no servía. */
 .avisos-org-texto {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 0.8rem;
   color: var(--text-muted);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .avisos-org-fecha {
   display: block;

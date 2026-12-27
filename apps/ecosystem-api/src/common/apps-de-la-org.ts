@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray } from 'drizzle-orm';
+import { and, eq, gt, inArray, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { organizations, subscriptions, subscriptionPlans } from '../db/schema';
 import { cadenasDeMando, MAX_SALTOS_JERARQUIA } from './jerarquia';
@@ -119,6 +119,31 @@ export async function appsPorOrganizacion(
 export async function orgAbre(orgId: string, app: string): Promise<boolean> {
   const mapa = await appsPorOrganizacion([orgId]);
   return (mapa.get(orgId) ?? []).includes(app);
+}
+
+/**
+ * ¿Se quedó sin plan? Tuvo alguno, suyo o de su federación, y hoy no le queda
+ * ninguno en pie: venció o se lo suspendieron.
+ *
+ * Quien nunca contrató no cuenta, y tampoco quien tiene la suscripción todavía
+ * en revisión: ninguno de los dos tiene un plan vencido.
+ */
+export async function sinPlanEnPie(orgId: string): Promise<boolean> {
+  const abre = (await appsPorOrganizacion([orgId])).get(orgId)!;
+  if (abre.length > 0) return false;
+
+  const cadena = cadenasDeMando(await padresDe([orgId]), [orgId]).get(orgId)!;
+  const [alguno] = await db
+    .select({ id: subscriptions.id })
+    .from(subscriptions)
+    .where(
+      and(
+        inArray(subscriptions.orgId, cadena),
+        ne(subscriptions.status, 'PENDING_REVIEW'),
+      ),
+    )
+    .limit(1);
+  return Boolean(alguno);
 }
 
 /**

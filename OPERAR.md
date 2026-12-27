@@ -912,7 +912,20 @@ Los avisos:
 | Para quién | Dónde | Cuándo |
 |---|---|---|
 | **Para ti** | Tarjeta «⏳ Vencimientos» arriba de `/admin`. Solo aparece si hay algo | Siempre que abras el panel |
-| **Para el maestro** | Correo | Al entrar en «por vencer» (7 días antes), al vencer, y una vez por semana mientras siga sin pagar |
+| **Para el maestro** | Campana, celular y correo | Desde 7 días antes, como mucho uno por semana. Al vencer o al suspenderse, **uno solo**, que dice a qué correo escribir; después, silencio hasta que vuelva a estar al día |
+
+- **Vencer y suspender son la misma noticia** para el club, así que dicha una no
+  se repite con la otra. Lo recuerda `last_reminder_kind`, que se borra al
+  renovar, al reactivar y al correr el vencimiento
+  (`subscriptions/aviso-del-plan.ts`).
+- **A la suspendida que no perdió nada no se le dice nada**: si su federación
+  paga por ella o tiene otra suscripción que abre lo mismo, sigue entrando.
+- «Avisar a los maestros», en `/admin`, sigue la misma regla.
+- **Mientras tanto, al celular solo le llega lo de su plan.** Que alguien pida
+  entrar o que inviten al club a un campeonato se queda en la campana, y vuelve
+  a sonar al ponerse al día. Tiene el plan vencido quien contrató alguno, suyo o
+  de su federación, y hoy no le queda ninguno en pie (`sinPlanEnPie`, en
+  `common/apps-de-la-org.ts`); a quien nunca contrató le suena todo.
 
 El disparo diario es `POST /subscriptions/avisos/cron` con la cabecera
 `x-cron-secret`. Sin `CRON_SECRET` la ruta responde 404: una ruta sin autenticar
@@ -1095,8 +1108,9 @@ panel no manda un segundo resumen por pulsarlo otra vez.
 Tres piezas, las tres puestas desde el 3 de septiembre de 2026: las llaves VAPID
 (en `membresias-api/.env`, con la pública igual en la web), el reloj diario
 (§2.7) y **gente suscrita**. Si el aviso diario vuelve a decir
-`pushEnviados: 0`, hay dos causas y la segunda se olvida: que nadie se haya
-suscrito, **o que el botón de activar no haga nada** (§5.19). Contar
+`pushEnviados: 0`, mira primero `enPausa`: a los clubes con el plan vencido no se
+les avisa (§4.16). Si no es eso, hay dos causas y la segunda se olvida: que nadie
+se haya suscrito, **o que el botón de activar no haga nada** (§5.19). Contar
 suscripciones:
 
 ```bash
@@ -1115,7 +1129,8 @@ portal, solo a quien **gestiona** un club.
 > (`common/push.ts`, tabla `ecosystem.push_subscriptions`). Usa **las mismas
 > llaves VAPID** que Membresías — VAPID identifica a quien envía, DINAMYT, no a
 > la app que envía. Si a `ecosystem-api` le faltan las `VAPID_*`, no se envía
-> nada y **no se rompe nada**: los avisos siguen en la campana del portal.
+> nada y **no se rompe nada**: los avisos siguen en la campana del portal. Con el
+> plan del club vencido solo empuja lo de su plan (§4.5).
 
 > ⚠️ **Dónde mirar, que cuesta una confusión.** `membresias-web` **no tiene
 > `.env`**: sus variables viven en **`.env.production`**. Buscar en el archivo
@@ -2049,6 +2064,15 @@ separadas, cada llave abre su cerrojo y hacen falta las dos abiertas.
   llega el aviso de que YA PAGARON. Bloquearlo dejaría al club encerrado con la
   llave dentro, que es peor que el problema original. Tiene su prueba.
 
+### Mientras está en pausa, no le avisa a nadie
+
+El reloj de Membresías (`POST /notifications/cron`) se salta los clubes con
+`plan_bloqueado_desde`: ni maestro, ni auxiliares, ni alumnos, ni acudientes. La
+aplicación les contesta 402, así que un «tu mensualidad venció» los llevaría a
+una puerta cerrada. Lo que el maestro tiene que saber se lo dice el portal, una
+vez (§4.5). Al renovar vuelven solos: el reloj llama primero al ecosistema, que
+es quien quita la pausa. En su respuesta, `enPausa` cuenta los que se saltó.
+
 ### Los dos disparadores, y ninguno sobra
 
 **Vencer es un no-evento**: nadie llama a nadie cuando pasa una fecha.
@@ -2448,18 +2472,20 @@ entrar y que alguien se fue. Su propia suscripción era lo único que no aparec�
 ahí, o sea que **la única cosa que puede cerrarle la aplicación entera era la
 que menos se veía**.
 
-Tres tipos nuevos en `AVISOS_ORG`, y es el mismo trato que Membresías le da al
+Son estos tipos de `AVISOS_ORG`, y es el mismo trato que Membresías le da al
 alumno con su mensualidad:
 
 | Aviso | ¿Tarea? |
 |---|---|
 | `plan_por_vencer` | **Sí** — deja de ser verdad al pagar |
 | `plan_vencido` | **Sí** — igual |
+| `plan_suspendido` | **Sí** — al reactivarlo o al pagar |
 | `plan_pagado` | No: es una noticia, ya está hecho |
 
-Los dos primeros se resuelven **solos** al registrar el pago (`resolverPor`), sin
-que nadie los marque. Un «tu plan vence en 5 días» que sigue ahí una semana
-después de haber pagado es exactamente lo que enseña a ignorar la campana.
+Los tres primeros se resuelven **solos** (`resolverPor`), sin que nadie los
+marque. Un «tu plan vence en 5 días» que sigue ahí una semana después de haber
+pagado es exactamente lo que enseña a ignorar la campana. Cuántas veces sale cada
+uno, en §4.5.
 
 > El aviso a la campana va **fuera** del `try` del correo: que no haya SMTP
 > configurado no puede dejar al maestro sin saber que su plan vence.

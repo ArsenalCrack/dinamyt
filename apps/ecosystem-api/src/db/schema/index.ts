@@ -773,7 +773,7 @@ export const subscriptions = eco.table('subscriptions', {
   // le manda al maestro el mismo correo cada mañana mientras siga vencido.
   /** Cuándo se le avisó por última vez al maestro. */
   lastReminderAt: timestamp('last_reminder_at', { withTimezone: true }),
-  /** Qué se le avisó: `POR_VENCER` o `VENCIDA`. */
+  /** Qué se le avisó. Ver `ClaseDeAviso` en `subscriptions/aviso-del-plan.ts`. */
   lastReminderKind: varchar('last_reminder_kind', { length: 20 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),

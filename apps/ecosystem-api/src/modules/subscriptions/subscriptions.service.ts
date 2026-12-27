@@ -32,13 +32,20 @@ import { espejarPlan } from '../../common/espejo-membresias';
 import {
   anclaDe,
   comoFecha,
-  diasFaltantes,
   estadoSuscripcion,
   hoyStr,
   iniciosDePeriodo,
   siguienteVencimiento,
   type EstadoSuscripcion,
 } from '../../common/ciclo';
+import {
+  AVISO_DE_CAMPANA,
+  COLUMNAS_DEL_AVISO,
+  conPlazo,
+  enPie,
+  SIN_AVISOS,
+  yaSeLeDijo,
+} from './aviso-del-plan';
 // Quién manda un club: a esta gente le llega el aviso de vencimiento. Es el
 // mismo catálogo que decide quién gestiona la organización, no una lista
 // parecida — por eso se importa en vez de repetirse.
@@ -608,14 +615,19 @@ export class SubscriptionsService {
       throw new NotFoundException('Suscripción no encontrada.');
     }
 
+    const reabre =
+      status !== current[0].status && enPie(status, current[0].endsAt);
+
     const result = await db
       .update(subscriptions)
-      .set({ status, updatedAt: new Date() })
+      .set({ status, ...(reabre && SIN_AVISOS), updatedAt: new Date() })
       .where(eq(subscriptions.id, id))
       .returning();
 
     // Suspender o reactivar cambia lo que abre el club: se dice enseguida.
     await this.revisarPlanDelClub(result[0]?.orgId ?? current[0]?.orgId);
+    // Y el «tu plan está suspendido» de la campana deja de ser verdad.
+    if (reabre) await this.avisos.resolverPor(id);
     return result[0];
   }
 
@@ -677,6 +689,12 @@ export class SubscriptionsService {
       if (!plan) throw new NotFoundException('Ese plan no existe.');
     }
 
+    // Por el DÍA y no por el instante: el formulario manda siempre la fecha, y
+    // corregir solo el monto no puede contar como una fecha nueva.
+    const reabre =
+      comoFecha(endsAt) !== comoFecha(actual.endsAt) &&
+      enPie(actual.status, endsAt);
+
     const [fila] = await db
       .update(subscriptions)
       .set({
@@ -685,6 +703,7 @@ export class SubscriptionsService {
         endsAt,
         ...(data.totalAmount !== undefined && { totalAmount: data.totalAmount }),
         ...(data.notes !== undefined && { notes: data.notes }),
+        ...(reabre && SIN_AVISOS),
         updatedAt: new Date(),
       })
       .where(eq(subscriptions.id, id))
@@ -692,6 +711,8 @@ export class SubscriptionsService {
     // Corregir una fecha mal tecleada puede abrir o cerrar el club: es el caso
     // más fácil de olvidar y el que deja a un club pagando y sin entrar.
     await this.revisarPlanDelClub(fila?.orgId ?? actual.orgId);
+    // Y con otra fecha, el «vence en 5 días» de la campana ya no es verdad.
+    if (reabre) await this.avisos.resolverPor(id);
     return fila;
   }
 
@@ -908,8 +929,7 @@ export class SubscriptionsService {
         paymentStatus,
         // Acaba de pagar: el aviso anterior ya no cuenta, y el próximo ciclo
         // tiene que poder avisar desde cero.
-        lastReminderAt: null,
-        lastReminderKind: null,
+        ...SIN_AVISOS,
         updatedAt: new Date(),
       })
       .where(eq(subscriptions.id, id))
@@ -1062,26 +1082,7 @@ export class SubscriptionsService {
    */
   async vencimientos(ventanaDias = 7) {
     const filas = await db
-      .select({
-        id: subscriptions.id,
-        status: subscriptions.status,
-        endsAt: subscriptions.endsAt,
-        totalAmount: subscriptions.totalAmount,
-        paidAmount: subscriptions.paidAmount,
-        paymentStatus: subscriptions.paymentStatus,
-        renewalMonths: subscriptions.renewalMonths,
-        lastReminderAt: subscriptions.lastReminderAt,
-        lastReminderKind: subscriptions.lastReminderKind,
-        orgId: organizations.id,
-        orgName: organizations.name,
-        orgType: organizations.type,
-        orgEmail: organizations.email,
-        orgPhone: organizations.phone,
-        orgTimezone: organizations.timezone,
-        planId: subscriptionPlans.id,
-        planName: subscriptionPlans.name,
-        priceMonthly: subscriptionPlans.priceMonthly,
-      })
+      .select(COLUMNAS_DEL_AVISO)
       .from(subscriptions)
       .innerJoin(organizations, eq(subscriptions.orgId, organizations.id))
       .innerJoin(
@@ -1096,45 +1097,47 @@ export class SubscriptionsService {
       );
 
     return filas
-      .map((f) => {
-        const venceEl = comoFecha(f.endsAt);
-        // «Hoy» en la zona DEL CLUB, no en la del servidor.
-        //
-        // Con el reloj del VPS (`TZ=America/Bogota`), un club en España
-        // recibía el aviso de vencimiento con un día de desfase: para él ya
-        // había vencido y para el servidor todavía no, o al revés. Mientras
-        // todos los clubes estuvieran en Colombia daba igual; en cuanto hay
-        // uno fuera, deja de darlo.
-        const hoy = hoyStr(f.orgTimezone);
-        return {
-          ...f,
-          venceEl,
-          dias: diasFaltantes(venceEl, hoy),
-          estado: estadoSuscripcion(venceEl, hoy, ventanaDias),
-        };
-      })
+      .map((f) => conPlazo(f, ventanaDias))
       .filter((f) => f.estado === 'por_vencer' || f.estado === 'vencida')
       .sort((a, b) => (a.dias ?? 0) - (b.dias ?? 0));
   }
 
   /**
-   * **El recordatorio para el maestro**: un correo cuando su club está por
-   * vencer o ya venció.
+   * Las suspendidas que dejaron a su club sin alguna aplicación.
    *
-   * ── Por qué no se manda todos los días ──
-   *
-   * Porque el disparo es diario y un club vencido lo sigue estando mañana. Sin
-   * freno, al maestro le llega el mismo correo cada mañana hasta que pague, y
-   * lo que aprende es a no abrirlos. Se manda cuando **cambia** el estado
-   * (entra en «por vencer», luego vence) y, si sigue sin pagar, se repite una
-   * vez por semana. Eso son tres o cuatro correos, no treinta.
-   *
-   * ── A quién ──
-   *
-   * A los gestores del club: maestro, dueño y administradores. Al alumno no:
-   * la suscripción del club no es asunto suyo y no puede hacer nada con esa
-   * información.
+   * No van en `vencimientos` porque ésa es la lista de cobro del panel. Y
+   * suspender también es cómo se quita la suscripción de un club cuando su
+   * federación ya paga por él (OPERAR §4.5): ese club sigue abriendo todo, y
+   * decirle «tu plan está suspendido» lo asustaría por nada.
    */
+  private async suspendidas() {
+    const filas = await db
+      .select({
+        ...COLUMNAS_DEL_AVISO,
+        appsIncluded: subscriptionPlans.appsIncluded,
+      })
+      .from(subscriptions)
+      .innerJoin(organizations, eq(subscriptions.orgId, organizations.id))
+      .innerJoin(
+        subscriptionPlans,
+        eq(subscriptions.planId, subscriptionPlans.id),
+      )
+      .where(
+        and(
+          eq(subscriptions.status, 'SUSPENDED'),
+          eq(organizations.isActive, true),
+        ),
+      );
+
+    const abiertas = await appsPorOrganizacion(filas.map((f) => f.orgId));
+    return filas
+      .filter((f) => {
+        const sigueAbriendo = abiertas.get(f.orgId) ?? [];
+        return f.appsIncluded.some((app) => !sigueAbriendo.includes(app));
+      })
+      .map((f) => conPlazo(f));
+  }
+
   /**
    * Le dice a Membresías, club por club, si puede operar hoy.
    *
@@ -1314,28 +1317,44 @@ export class SubscriptionsService {
     };
   }
 
+  /**
+   * **El recordatorio para el maestro**: su plan está por vencer, venció o se
+   * lo suspendieron. A la campana, al celular y por correo.
+   *
+   * ── Cuántas veces ──
+   *
+   * El disparo es diario y un club vencido lo sigue estando mañana. Antes de
+   * vencer se repite como mucho cada semana, porque aún se puede evitar el
+   * corte. El cierre se dice **una sola vez** (`yaSeLeDijo`): con el club en
+   * pausa, un aviso semanal sin final solo enseña a no abrirlos.
+   *
+   * ── A quién ──
+   *
+   * A los gestores del club: maestro, dueño y administradores. Al alumno no:
+   * la suscripción del club no es asunto suyo y no puede hacer nada con esa
+   * información.
+   */
   async avisarVencimientos(opciones: { soloId?: string; forzar?: boolean } = {}) {
-    const DIAS_ENTRE_REPETICIONES = 7;
     const ahora = new Date();
-    const pendientes = (await this.vencimientos()).filter(
-      (v) => !opciones.soloId || v.id === opciones.soloId,
-    );
+    const pendientes = [
+      ...(await this.vencimientos()).map((v) => ({
+        ...v,
+        clase: v.estado === 'vencida' ? ('VENCIDA' as const) : ('POR_VENCER' as const),
+      })),
+      ...(await this.suspendidas()).map((v) => ({
+        ...v,
+        clase: 'SUSPENDIDA' as const,
+      })),
+    ].filter((v) => !opciones.soloId || v.id === opciones.soloId);
 
     let enviados = 0;
     let omitidos = 0;
 
     for (const v of pendientes) {
-      const clase = v.estado === 'vencida' ? 'VENCIDA' : 'POR_VENCER';
-
-      if (!opciones.forzar) {
-        const mismaClase = v.lastReminderKind === clase;
-        const diasDesde = v.lastReminderAt
-          ? (ahora.getTime() - new Date(v.lastReminderAt).getTime()) / 86_400_000
-          : Infinity;
-        if (mismaClase && diasDesde < DIAS_ENTRE_REPETICIONES) {
-          omitidos += 1;
-          continue;
-        }
+      const { clase } = v;
+      if (!opciones.forzar && yaSeLeDijo(clase, v, ahora)) {
+        omitidos += 1;
+        continue;
       }
 
       // ── Y a la CAMPANA, que es donde el maestro mira ──
@@ -1353,10 +1372,8 @@ export class SubscriptionsService {
       // ── Primero se apaga el anterior, y por eso se ESPERA ──
       //
       // Este aviso sustituye al que hubiera de la misma suscripción, no se le
-      // suma. Sin esto la campana acumulaba: el mismo «tu plan está por vencer»
-      // una vez por semana mientras no se pagara, y cuando por fin vencía, el
-      // «venció» aparecía DEBAJO de tres «está por vencer» que ya no eran
-      // verdad. La campana solo sirve mientras lo que enseña sea de hoy.
+      // suma: el «venció» no puede quedar debajo de un «está por vencer» que ya
+      // no es verdad. La campana solo sirve mientras lo que enseña sea de hoy.
       //
       // El orden importa —resolver después de escribir apagaría el nuevo—, así
       // que las dos se esperan en vez de dispararse y olvidarse. Son unas
@@ -1364,7 +1381,7 @@ export class SubscriptionsService {
       await this.avisos.resolverPor(v.id);
       await this.avisos.avisar({
         orgId: v.orgId,
-        kind: clase === 'VENCIDA' ? 'plan_vencido' : 'plan_por_vencer',
+        kind: AVISO_DE_CAMPANA[clase],
         // El id de la suscripción: es lo que hace que el aviso se resuelva solo
         // al renovar, sin que nadie lo marque como leído.
         entityId: v.id,
@@ -1392,6 +1409,7 @@ export class SubscriptionsService {
           nombre: g.fullName,
           club: v.orgName,
           plan: v.planName,
+          clase,
           venceEl: v.venceEl ?? '',
           dias: v.dias ?? 0,
         });

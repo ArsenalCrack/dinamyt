@@ -11,6 +11,7 @@ import {
 } from '@/lib/api';
 import { Avatar } from '@/components/Avatar';
 import { nombreRol } from '@/lib/roles';
+import { CORREO_SOPORTE } from '@/lib/contacto';
 import { haceCuanto } from '@/lib/fechas';
 import { activarPush, desactivarPush, estadoPush, type EstadoPush } from '@/lib/push';
 import { useI18n } from '@/lib/i18n';
@@ -91,14 +92,14 @@ function frase(a: AvisoOrg): { titulo: string; detalle: string; color?: string }
     /**
      * ── Los del plan: el sujeto es el CLUB, no una persona ─────────────────
      *
-     * Estos tres se añadieron en la API (`common/avisos-org.ts`) y aquí no los
+     * Estos se añadieron en la API (`common/avisos-org.ts`) y aquí no los
      * esperaba nadie, así que caían en el `default` y salían como «Novedad en
      * tu club · Alguien» — sin decir qué pasa ni cuánto falta, que es justo lo
      * que el aviso venía a decir. Es el error contra el que avisa el comentario
      * de `destinoDelAviso`: se añade un tipo allá, nadie toca el componente.
      *
-     * Y por eso ninguno de los tres usa `quien`: no hablan de nadie. Lo que va
-     * en el detalle es el dato que decide si hay que hacer algo hoy.
+     * Y por eso ninguno usa `quien`: no hablan de nadie. Lo que va en el detalle
+     * es el dato que decide si hay que hacer algo hoy.
      */
     case 'plan_por_vencer': {
       const d = a.data?.dias;
@@ -110,10 +111,18 @@ function frase(a: AvisoOrg): { titulo: string; detalle: string; color?: string }
         color: 'var(--gold)',
       };
     }
+    // Con el club ya cerrado se avisa una sola vez y no hay pantalla donde
+    // renovar: el aviso tiene que decir a quién escribirle.
     case 'plan_vencido':
       return {
         titulo: 'Tu plan venció',
-        detalle: 'Renuévalo para no perder el acceso a las aplicaciones.',
+        detalle: `Escribe a ${CORREO_SOPORTE} para renovarlo.`,
+        color: 'var(--danger)',
+      };
+    case 'plan_suspendido':
+      return {
+        titulo: 'Tu plan está suspendido',
+        detalle: `Escribe a ${CORREO_SOPORTE} para reactivarlo.`,
         color: 'var(--danger)',
       };
     case 'campeonato_invitacion':
@@ -389,7 +398,8 @@ export function CampanaOrg() {
                       >
                         <Avatar
                           src={a.subjectAvatarUrl}
-                          nombre={a.data?.fullName ?? a.subjectName ?? '?'}
+                          // Sin persona detrás (el plan venció), el club.
+                          nombre={a.data?.fullName ?? a.subjectName ?? a.orgName}
                           size={30}
                         />
                         <span className="min-w-0 flex-1">
