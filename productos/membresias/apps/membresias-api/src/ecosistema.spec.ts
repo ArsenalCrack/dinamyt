@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { orgs, users } from '@dinamyt/membresias-db';
+import { orgs, userBelts, users } from '@dinamyt/membresias-db';
 import { config } from './config';
-import { crearEscenario, type Escenario } from './testing/escenario';
+import { crearEscenario, gradoDe, type Escenario } from './testing/escenario';
 
 /**
  * La fuente de verdad de los datos de una PERSONA.
@@ -250,7 +250,17 @@ describe('membresias-api — el espejo del portal', () => {
         ecoSub: ECO_SUB,
         fullName: 'ALUMNO CORREGIDO EN EL PORTAL',
         avatarUrl: foto,
-        belt: 'Verde',
+        belts: [
+          {
+            art: 'hapkido',
+            gradeId: gradoDe('hapkido', 'Verde'),
+            name: 'Verde',
+            sortOrder: 5,
+            color: '#3ecf8e',
+            secondaryColor: null,
+            pattern: 'solid',
+          },
+        ],
       },
     });
 
@@ -259,12 +269,16 @@ describe('membresias-api — el espejo del portal', () => {
     expect(res.json().rechazados).toEqual([]);
 
     const [ficha] = await e.db
-      .select({ fullName: users.fullName, avatarUrl: users.avatarUrl, belt: users.belt })
+      .select({ fullName: users.fullName, avatarUrl: users.avatarUrl })
       .from(users)
       .where(eq(users.id, e.ids.alumno));
     expect(ficha.fullName).toBe('ALUMNO CORREGIDO EN EL PORTAL');
     expect(ficha.avatarUrl).toBe(foto);
-    expect(ficha.belt).toBe('Verde');
+    const cinturones = await e.db
+      .select({ art: userBelts.art, name: userBelts.name })
+      .from(userBelts)
+      .where(eq(userBelts.userId, e.ids.alumno));
+    expect(cinturones).toEqual([{ art: 'hapkido', name: 'Verde' }]);
   });
 
   it('la antigüedad llega del portal y acaba en el carnet', async () => {
@@ -299,21 +313,25 @@ describe('membresias-api — el espejo del portal', () => {
       method: 'POST',
       url: '/sync/persona',
       headers: { 'x-dinamyt-sync': SECRETO },
-      // «Morado» no está en el catálogo de cinturones de esta app.
-      payload: { ecoSub: ECO_SUB, belt: 'Morado', phone: '3001234567' },
+      // Un color que no es un color.
+      payload: {
+        ecoSub: ECO_SUB,
+        belts: [{ art: 'hapkido', name: 'Verde', color: 'verde' }],
+        phone: '3001234567',
+      },
     });
 
     expect(res.statusCode).toBe(200);
     expect(res.json().aplicados).toEqual(['phone']);
     expect(res.json().rechazados).toHaveLength(1);
-    expect(res.json().rechazados[0].campo).toBe('belt');
+    expect(res.json().rechazados[0].campo).toBe('belts');
 
     const [ficha] = await e.db
-      .select({ phone: users.phone, belt: users.belt })
+      .select({ phone: users.phone })
       .from(users)
       .where(eq(users.id, e.ids.alumno));
     expect(ficha.phone).toBe('3001234567');
-    expect(ficha.belt).toBeNull();
+    expect(await e.db.select().from(userBelts)).toEqual([]);
   });
 
   it('nadie de aquí se toca: el aviso solo alcanza a quien tiene ese `eco_sub`', async () => {

@@ -1,7 +1,5 @@
 'use client';
 
-import { cinturonPorNombre, fondoCinturon } from './cinturones';
-
 /**
  * El carnet, como documento HTML independiente.
  *
@@ -42,7 +40,11 @@ export interface DatosCarnet {
   qr: string;
   /** Dirección de la foto (o data-URL). Sin ella van las iniciales. */
   foto?: string | null;
-  cinturon?: string | null;
+  /**
+   * Uno por arte, con el color de su punto. `arte` solo viene si el club enseña
+   * varias. Sin ninguno, en su sitio va el rol.
+   */
+  cinturones: { nombre: string; fondo?: string; arte?: string }[];
   /** Grupo sanguíneo. Va al FRENTE: es lo que hay que leer sin dar vuelta. */
   sangre?: string | null;
   /** A quién llamar y en qué número, si le pasa algo. */
@@ -324,6 +326,39 @@ body { padding: 6mm; }
   font-size: 2.9mm;
   font-weight: 600;
 }
+/* Varias artes: un renglón por cinturón. A partir de tres van seguidos, y el
+   que no cabe baja entero al renglón siguiente. El cuerpo tiene el alto fijo:
+   si aun así sobraran, se recortan ellos y nunca la vigencia del carnet. */
+.crn-datos[data-artes] { display: flex; flex-direction: column; }
+.crn-datos[data-artes] > * { flex: none; }
+.crn-datos[data-artes] .crn-grados { flex: 0 1 auto; }
+.crn-grados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6mm 1.8mm;
+  margin-top: 1.4mm;
+  min-height: 0;
+  overflow: hidden;
+}
+.crn-grados .crn-grado { flex: 0 0 100%; min-width: 0; margin-top: 0; font-size: 2.6mm; }
+.crn-grados .crn-grado span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crn-grados i { font-style: normal; color: #6b6b7b; }
+.crn-datos[data-artes='muchas'] .crn-grados { row-gap: 0.4mm; margin-top: 1.2mm; }
+.crn-datos[data-artes='muchas'] .crn-grado {
+  flex: 0 1 auto;
+  max-width: 100%;
+  gap: 0.8mm;
+  font-size: 2.1mm;
+  /* Menos, y el recorte se come la cola de la «g». */
+  line-height: 1.35;
+}
+.crn-datos[data-artes='muchas'] .crn-punto { width: 2.2mm; height: 2.2mm; }
+.crn-datos[data-artes='muchas'] .crn-campos { margin-top: 1.7mm; }
 .crn-punto {
   width: 3mm;
   height: 3mm;
@@ -590,7 +625,12 @@ body { padding: 6mm; }
  * reimprimir el carnet cada mes; lo que caduca aquí es el CARNET, y dura un año.
  */
 function frente(d: DatosCarnet, txt: TextosCarnet): string {
-  const grado = cinturonPorNombre(d.cinturon);
+  const grados = d.cinturones.map(
+    (c) => `<p class="crn-grado">${
+      c.fondo ? `<span class="crn-punto" style="background:${esc(c.fondo)}"></span>` : ''
+    }<span>${esc(c.nombre)}${c.arte ? ` <i>${esc(c.arte)}</i>` : ''}</span></p>`,
+  );
+  const artes = grados.length > 2 ? 'muchas' : 'dos';
   const filas: [string, string][] = [];
   if (d.sangre) filas.push([txt.sangre, d.sangre]);
   filas.push([txt.vigenteHasta, d.vigenteHasta]);
@@ -608,15 +648,12 @@ function frente(d: DatosCarnet, txt: TextosCarnet): string {
   </header>
   <div class="crn-cuerpo">
     ${retrato}
-    <div class="crn-datos">
+    <div class="crn-datos"${grados.length > 1 ? ` data-artes="${artes}"` : ''}>
       <p class="crn-nombre">${esc(d.nombre)}</p>
       ${
-        grado
-          ? `<p class="crn-grado">
-               <span class="crn-punto" style="background:${fondoCinturon(grado)}"></span>
-               ${esc(grado.nombre)}
-             </p>`
-          : `<p class="crn-grado">${esc(d.rol)}</p>`
+        grados.length > 1
+          ? `<div class="crn-grados">${grados.join('')}</div>`
+          : (grados[0] ?? `<p class="crn-grado">${esc(d.rol)}</p>`)
       }
       <dl class="crn-campos">
         ${filas.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}

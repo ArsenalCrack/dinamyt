@@ -8,6 +8,8 @@ necesita ningún otro servicio para funcionar.
 - **Multi-club.** Un superadmin decide qué clubes existen y qué maestros entran.
 - **El maestro manda en su club.** Da de alta a sus alumnos, los edita, les pone
   el cinturón y el plan, y les restablece la contraseña si la olvidan.
+- **Varias artes marciales.** El club dice cuáles enseña y con qué cinturones, o
+  sin ellos. El alumno lleva uno por arte, en su ficha y en su carnet.
 - **Check-in con carnet QR.** Cada alumno imprime el suyo y lo lleva a clase; el
   maestro lo escanea con la cámara de su celular. PIN y lista manual de respaldo.
 - **Acceso rápido con QR.** Para el alumno que no se acuerda de su correo: el

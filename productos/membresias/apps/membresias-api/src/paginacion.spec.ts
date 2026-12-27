@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { users } from '@dinamyt/membresias-db';
-import { crearEscenario, PASSWORD } from './testing/escenario';
+import { crearEscenario, gradoDe, PASSWORD } from './testing/escenario';
 import { hashPassword } from './lib/auth/passwords';
 
 /**
@@ -216,11 +216,14 @@ describe('membresias-api — listados por páginas', () => {
       method: 'PATCH',
       url: `/users/${e.ids.owner}`,
       headers: e.auth(e.ids.owner),
-      payload: { email: 'maestro.nuevo@club.com', belt: 'Negro' },
+      payload: {
+        email: 'maestro.nuevo@club.com',
+        belts: [{ art: 'hapkido', gradeId: gradoDe('hapkido', 'Negro') }],
+      },
     });
     expect(cambio.statusCode).toBe(200);
     expect(cambio.json().email).toBe('maestro.nuevo@club.com');
-    expect(cambio.json().belt).toBe('Negro');
+    expect(cambio.json().belts).toMatchObject([{ art: 'hapkido', name: 'Negro' }]);
     await e.app.close();
   });
 

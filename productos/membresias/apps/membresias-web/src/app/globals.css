@@ -492,8 +492,8 @@
 }
 
 /* ── Escalera de cinturones del panel del alumno ──
-   Once puntos, el suyo con un anillo. No es una barra de progreso: subir de
-   grado lo decide el maestro, no el tiempo. */
+   Un punto por grado, el suyo con un anillo. No es una barra de progreso: subir
+   de grado lo decide el maestro, no el tiempo. */
 .grados {
   display: flex;
   flex-wrap: wrap;

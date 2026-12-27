@@ -27,6 +27,7 @@ import {
   mayusculas,
 } from '../lib/validacion';
 import { direccionFoto, direccionLogo, imagenGuardada } from '../lib/imagenes';
+import { cinturonesDe } from '../lib/cinturones';
 import { sinFiltroDeClub } from '../lib/db-contexto';
 import { aprovisionarFicha } from '../lib/aprovisionar';
 import {
@@ -54,7 +55,6 @@ function vistaUsuario(u: typeof users.$inferSelect) {
     phone: u.phone,
     // La dirección de la foto, no la foto. Ver `lib/imagenes.ts`.
     avatarUrl: direccionFoto(u),
-    belt: u.belt,
     trainsSince: u.trainsSince,
     /**
      * Cuándo nació. Viaja aunque esté vacía —y sobre todo entonces—: es lo que
@@ -78,6 +78,18 @@ function vistaUsuario(u: typeof users.$inferSelect) {
      */
     enElEcosistema: enElEcosistema(u.ecoSub),
   };
+}
+
+/**
+ * Quién soy y en qué club estoy: lo que la web guarda de la sesión.
+ *
+ * Los cinturones van con la persona y las artes con el club, para que ninguna
+ * pantalla tenga que pedir la lista antes de pintar uno.
+ */
+async function vistaSesion(db: Db, u: typeof users.$inferSelect) {
+  const club = u.orgId ? await vistaClub(db, u.orgId) : null;
+  const belts = (await cinturonesDe(db, club?.arts ?? [], [u.id])).get(u.id)!;
+  return { user: { ...vistaUsuario(u), belts }, club };
 }
 
 /**
@@ -106,6 +118,7 @@ async function vistaClub(db: Db, orgId: string) {
       city: orgs.city,
       logoUrl: orgs.logoUrl,
       isActive: orgs.isActive,
+      arts: orgs.arts,
       ecoOrgId: orgs.ecoOrgId,
       updatedAt: orgs.updatedAt,
     })
@@ -148,7 +161,7 @@ async function abrirSesion(
     return reply.code(403).send({ error: 'Tu cuenta está desactivada. Habla con tu maestro.' });
   }
 
-  const club = u.orgId ? await vistaClub(db, u.orgId) : null;
+  const { user, club } = await vistaSesion(db, u);
   if (club && !club.isActive && !u.isSuperAdmin) {
     return reply.code(403).send({ error: 'El acceso de tu club está suspendido.' });
   }
@@ -167,7 +180,7 @@ async function abrirSesion(
   // son navegador y para el respaldo en memoria de la web cuando la cookie es
   // de terceros y el navegador la bloquea (ver `config`).
   const csrf = darSesion(reply, token);
-  return { token, csrf, user: vistaUsuario(u), club };
+  return { token, csrf, user, club };
 }
 
 export async function authRoutes(app: FastifyInstance) {
@@ -410,8 +423,7 @@ export async function authRoutes(app: FastifyInstance) {
       .limit(1);
     if (!u) return reply.code(404).send({ error: 'Usuario no encontrado.' });
 
-    const club = u.orgId ? await vistaClub(db, u.orgId) : null;
-    return { user: vistaUsuario(u), club };
+    return vistaSesion(db, u);
   });
 
   // ── PATCH /auth/me — editar MI perfil ──────────────────────────────────────
@@ -551,7 +563,7 @@ export async function authRoutes(app: FastifyInstance) {
       .set(cambios)
       .where(eq(users.id, req.user!.sub))
       .returning();
-    return vistaUsuario(u);
+    return (await vistaSesion(req.db, u)).user;
   });
 
   // ── POST /auth/change-password — cambiar MI contraseña ────────────────────

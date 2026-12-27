@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { memberships, plans, users } from '@dinamyt/membresias-db';
-import { crearEscenario } from './testing/escenario';
+import { crearEscenario, ponerCinturon } from './testing/escenario';
 
 describe('membresias-api — estadísticas del maestro', () => {
   it('resume alumnos, dinero, asistencia y planes en una sola llamada', async () => {
@@ -12,7 +12,7 @@ describe('membresias-api — estadísticas del maestro', () => {
       .insert(plans)
       .values({ orgId, name: 'Mensual', type: 'mensual', price: '60000' })
       .returning();
-    await db.update(users).set({ belt: 'Azul' }).where(eq(users.id, ids.alumno));
+    await ponerCinturon(db, ids.alumno, 'hapkido', 'Azul');
     await app.inject({
       method: 'POST',
       url: `/memberships/${ids.alumno}/payments`,
@@ -39,7 +39,7 @@ describe('membresias-api — estadísticas del maestro', () => {
     expect(s.asistencia.hoy).toBe(1);
     expect(s.asistencia.masConstantes[0].fullName).toBe('Alumno Uno');
     expect(s.planes[0]).toMatchObject({ name: 'Mensual', alumnos: 1 });
-    expect(s.cinturones).toEqual([{ belt: 'Azul', alumnos: 1 }]);
+    expect(s.cinturones).toMatchObject([{ art: 'hapkido', name: 'Azul', alumnos: 1 }]);
     await app.close();
   });
 

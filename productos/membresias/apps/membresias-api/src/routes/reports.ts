@@ -8,11 +8,18 @@ import {
   users,
 } from '@dinamyt/membresias-db';
 import { orgDelRequest, requireRole } from '../plugins/auth';
+import { artesDe } from '../lib/artes';
+import { cinturonesDe, type Cinturon } from '../lib/cinturones';
 import { deEsteClub } from '../lib/filtros';
 import { limitarPorIp } from '../lib/auth/rate-limit';
 import { columnaImagenLigera, direccionFoto } from '../lib/imagenes';
 import { estado, iniciosDePeriodo, todayStr, type PlanType } from '../lib/billing';
 import { anosQueCumple, nacimientosQueSeCelebran } from '../lib/cumpleanos';
+
+/** Cuántos alumnos llevan un cinturón, con lo que hace falta para pintarlo. */
+type Cuenta = Pick<Cinturon, 'art' | 'name' | 'color' | 'secondaryColor' | 'pattern'> & {
+  alumnos: number;
+};
 
 /**
  * Reparte un pago entre los meses a los que de verdad corresponde.
@@ -398,10 +405,19 @@ export async function reportsRoutes(app: FastifyInstance) {
         const id = memPorUsuario.get(a.id)?.currentPlanId;
         if (id) porPlan.set(id, (porPlan.get(id) ?? 0) + 1);
       }
-      const porCinturon = new Map<string, number>();
-      for (const a of activos) {
-        const b = a.belt ?? '';
-        if (b) porCinturon.set(b, (porCinturon.get(b) ?? 0) + 1);
+      const suyos = await cinturonesDe(
+        db,
+        await artesDe(db, orgId),
+        activos.map((a) => a.id),
+      );
+      // Por arte y nombre: el «1.º dan» de judo no es el de taekwondo.
+      const porCinturon = new Map<string, Cuenta>();
+      for (const { art, name, color, secondaryColor, pattern } of [...suyos.values()].flat()) {
+        if (!name) continue;
+        const clave = `${art} ${name}`;
+        const cuenta = porCinturon.get(clave);
+        if (cuenta) cuenta.alumnos++;
+        else porCinturon.set(clave, { art, name, color, secondaryColor, pattern, alumnos: 1 });
       }
 
       return {
@@ -462,9 +478,7 @@ export async function reportsRoutes(app: FastifyInstance) {
             alumnos: porPlan.get(p.id) ?? 0,
           }))
           .sort((a, b) => b.alumnos - a.alumnos),
-        cinturones: [...porCinturon.entries()]
-          .map(([belt, alumnos]) => ({ belt, alumnos }))
-          .sort((a, b) => b.alumnos - a.alumnos),
+        cinturones: [...porCinturon.values()].sort((a, b) => b.alumnos - a.alumnos),
       };
     },
   );
@@ -556,7 +570,6 @@ export async function reportsRoutes(app: FastifyInstance) {
           fullName: users.fullName,
           avatarUrl: columnaImagenLigera(users.avatarUrl),
           updatedAt: users.updatedAt,
-          belt: users.belt,
           birthDate: users.birthDate,
         })
         .from(users)
@@ -573,7 +586,6 @@ export async function reportsRoutes(app: FastifyInstance) {
         userId: u.id,
         fullName: u.fullName,
         avatarUrl: direccionFoto(u),
-        belt: u.belt,
         birthDate: u.birthDate,
         /** Los años que cumple HOY, que es el número que se dice en voz alta. */
         cumple: u.birthDate ? anosQueCumple(u.birthDate, Number(today.slice(0, 4))) : null,

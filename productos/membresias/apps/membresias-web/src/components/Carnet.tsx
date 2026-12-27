@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { urlFoto, type Rol } from '@/lib/api';
+import { fondoCinturon, useArtes, type Cinturon } from '@/lib/cinturones';
 import { fmtFecha, hoyISO } from '@/lib/formato';
 import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import {
@@ -64,7 +65,7 @@ export function Carnet({
   tipo,
   logoClub,
   foto,
-  cinturon,
+  belts,
   sangre,
   emergenciaNombre,
   emergenciaTelefono,
@@ -87,7 +88,7 @@ export function Carnet({
   /** Escudo del club. Sin él va el de la app. */
   logoClub?: string | null;
   foto?: string | null;
-  cinturon?: string | null;
+  belts?: Cinturon[];
   sangre?: string | null;
   emergenciaNombre?: string | null;
   emergenciaTelefono?: string | null;
@@ -103,6 +104,7 @@ export function Carnet({
   onReexpedir?: () => Promise<void> | void;
 }) {
   const { t, idioma } = useI18n();
+  const { arteSiHayVarias } = useArtes();
   const marco = useRef<HTMLIFrameElement | null>(null);
   const caja = useRef<HTMLDivElement | null>(null);
   const [qr, setQr] = useState('');
@@ -190,7 +192,11 @@ export function Carnet({
       rol,
       qr,
       foto: urlFoto(foto),
-      cinturon,
+      cinturones: (belts ?? []).flatMap((b) =>
+        b.name
+          ? [{ nombre: b.name, fondo: fondoCinturon(b), arte: arteSiHayVarias(b.art) }]
+          : [],
+      ),
       sangre,
       emergenciaNombre,
       emergenciaTelefono,
@@ -248,7 +254,8 @@ export function Carnet({
     staff,
     tipo,
     foto,
-    cinturon,
+    belts,
+    arteSiHayVarias,
     sangre,
     emergenciaNombre,
     emergenciaTelefono,

@@ -18,13 +18,13 @@ import {
   soloTelefono,
   telefonoValido,
 } from '@/lib/campos';
-import { CINTURONES, cinturonPorNombre, fondoCinturon } from '@/lib/cinturones';
+import { useCamposDeCinturon, useFiltrosDeCinturon, type Cinturon } from '@/lib/cinturones';
 import { useFiltros } from '@/lib/preferencias';
 import { avisoError, avisoOk } from '@/lib/toast';
 import { Avatar } from '@/components/Avatar';
 import { CampoContrasena } from '@/components/CampoContrasena';
 import { CampoFecha } from '@/components/CampoFecha';
-import { Cinturon } from '@/components/Cinturon';
+import { Cinturones } from '@/components/Cinturones';
 import { Contador } from '@/components/Contador';
 import { Etiqueta, LeyendaObligatorios } from '@/components/Etiqueta';
 import { Filtros, type GrupoFiltro } from '@/components/Filtros';
@@ -38,7 +38,7 @@ interface Persona {
   fullName: string;
   phone: string | null;
   avatarUrl: string | null;
-  belt: string | null;
+  belts: Cinturon[];
   trainsSince: string | null;
   birthDate: string | null;
   bloodType: string | null;
@@ -74,7 +74,9 @@ interface FormPersona {
   password: string;
   phone: string;
   role: Rol;
-  belt: string;
+  /** Los que tenía al abrir el formulario, y lo que se elige en cada arte. */
+  belts: Cinturon[];
+  cinturones: Record<string, string>;
   trainsSince: string;
   birthDate: string;
   /** En qué clase del club entrena. Vacío = sin clase, o club sin dividir. */
@@ -96,7 +98,8 @@ const VACIO: FormPersona = {
   password: '',
   phone: '',
   role: 'student',
-  belt: '',
+  belts: [],
+  cinturones: {},
   trainsSince: '',
   birthDate: '',
   groupId: '',
@@ -114,7 +117,13 @@ const VACIO: FormPersona = {
  * escondido: la lista es la del club de hoy, y a quien se le cortó el acceso se
  * le busca a propósito. Por eso está a un toque y se ve puesto cuando lo está.
  */
-const FILTROS_INICIALES = { rol: '', acceso: 'activos', cinturon: '', orden: 'nombre' };
+const FILTROS_INICIALES = {
+  rol: '',
+  acceso: 'activos',
+  arte: '',
+  cinturon: '',
+  orden: 'nombre',
+};
 
 /** Lo que entiende `GET /users` (ver `lib/filtros.ts` en la API). */
 const ORDENES = ['nombre', 'nombre_desc', 'cinturon', 'cinturon_desc', 'reciente', 'antiguo'];
@@ -125,13 +134,14 @@ const ROLES_FILTRO = ['student', 'guardian', 'staff'];
  * Lo guardado, puesto en su sitio: viene de `localStorage`, o sea de una
  * versión anterior de esta pantalla y de un texto que cualquiera puede editar a
  * mano. Un valor que ya no existe vuelve al de siempre sin decir nada, en vez
- * de dejar un desplegable en blanco o una lista vacía.
+ * de dejar un desplegable en blanco o una lista vacía. Del arte y del cinturón,
+ * que dependen del club, se encarga `useFiltrosDeCinturon`.
  */
 function normalizar(f: typeof FILTROS_INICIALES): typeof FILTROS_INICIALES {
   return {
+    ...f,
     rol: ROLES_FILTRO.includes(f.rol) ? f.rol : '',
     acceso: ACCESOS.includes(f.acceso) ? f.acceso : 'activos',
-    cinturon: cinturonPorNombre(f.cinturon) ? f.cinturon : '',
     orden: ORDENES.includes(f.orden) ? f.orden : 'nombre',
   };
 }
@@ -194,6 +204,7 @@ export default function Alumnos() {
     user?.id,
     normalizar,
   );
+  const { art, grade, usaCinturones, ...deCinturon } = useFiltrosDeCinturon(filtros, cambiar);
   const [busqueda, setBusqueda] = useState('');
   /**
    * La búsqueda que de verdad viajó a la API.
@@ -210,6 +221,9 @@ export default function Alumnos() {
   /** `null` = formulario cerrado · `'nuevo'` = alta · un id = editando. */
   const [editando, setEditando] = useState<string | null>(null);
   const [form, setForm] = useState<FormPersona>(VACIO);
+  const cinturones = useCamposDeCinturon(form.belts, form.cinturones, (elegidos) =>
+    setForm({ ...form, cinturones: elegidos }),
+  );
   const [enviando, setEnviando] = useState(false);
 
   const cargar = useCallback(async () => {
@@ -225,7 +239,8 @@ export default function Alumnos() {
         params: {
           ...(buscado ? { q: buscado } : {}),
           ...(filtros.rol ? { role: filtros.rol } : {}),
-          ...(filtros.cinturon ? { belt: filtros.cinturon } : {}),
+          art,
+          grade,
           acceso: filtros.acceso,
           orden: filtros.orden,
           limit: POR_PAGINA,
@@ -240,7 +255,7 @@ export default function Alumnos() {
     } finally {
       setCargando(false);
     }
-  }, [filtros, buscado, offset, t]);
+  }, [filtros, art, grade, buscado, offset, t]);
 
   // Al cambiar lo que se busca o un filtro se vuelve a la primera página:
   // quedarse en la página 4 de un resultado de 6 personas deja la pantalla
@@ -295,7 +310,8 @@ export default function Alumnos() {
       password: '',
       phone: p.phone ?? '',
       role: p.role,
-      belt: p.belt ?? '',
+      belts: p.belts,
+      cinturones: {},
       trainsSince: p.trainsSince ?? '',
       birthDate: p.birthDate ?? '',
       groupId: '',
@@ -350,7 +366,7 @@ export default function Alumnos() {
           ...(federado ? {} : { password: form.password }),
           phone: form.phone || undefined,
           role: form.role,
-          belt: form.belt || undefined,
+          belts: cinturones.pedidos(form.role === 'student'),
           // Solo tiene sentido para un alumno: el auxiliar y el acudiente no
           // entrenan, así que no van a ninguna clase.
           ...(form.role === 'student' && form.groupId ? { groupId: form.groupId } : {}),
@@ -361,14 +377,14 @@ export default function Alumnos() {
         // inscribe no ve la llave.
         setInvitacion(data?.invitacion?.enlace ?? null);
       } else {
-        // El cinturón y el teléfono viajan aunque estén vacíos: quitarlos es
-        // una edición tan válida como ponerlos.
+        // El teléfono viaja aunque esté vacío: quitarlo es una edición tan
+        // válida como ponerlo.
         await api.patch(`/users/${editando}`, {
           fullName: form.fullName,
           email: form.email,
           phone: form.phone || null,
           ...(form.rolFijo ? {} : { role: form.role }),
-          belt: form.belt || null,
+          belts: cinturones.pedidos(),
           ...ficha,
         });
         // Si me acabo de editar a mí mismo, la sesión que tiene la app en
@@ -452,21 +468,7 @@ export default function Alumnos() {
         { valor: 'todos', etiqueta: t('acceso.todos') },
       ],
     },
-    {
-      clave: 'cinturon',
-      etiqueta: t('comun.cinturon'),
-      valor: filtros.cinturon,
-      onChange: (v) => cambiar({ cinturon: v }),
-      tipo: 'menu',
-      opciones: [
-        { valor: '', etiqueta: t('filtros.todosCinturones') },
-        ...CINTURONES.map((c) => ({
-          valor: c.nombre,
-          etiqueta: c.nombre,
-          punto: fondoCinturon(c),
-        })),
-      ],
-    },
+    ...deCinturon.grupos,
     {
       clave: 'orden',
       etiqueta: t('filtros.orden'),
@@ -477,22 +479,11 @@ export default function Alumnos() {
       opciones: [
         { valor: 'nombre', etiqueta: t('orden.nombre') },
         { valor: 'nombre_desc', etiqueta: t('orden.nombre_desc') },
-        { valor: 'cinturon_desc', etiqueta: t('orden.cinturon_desc') },
-        { valor: 'cinturon', etiqueta: t('orden.cinturon') },
+        ...deCinturon.ordenes,
         { valor: 'reciente', etiqueta: t('orden.reciente') },
         { valor: 'antiguo', etiqueta: t('orden.antiguo') },
       ],
     },
-  ];
-
-  /** El desplegable de cinturón DEL FORMULARIO, que no es el del filtro. */
-  const opcionesCinturon = [
-    { valor: '', etiqueta: t('comun.sinCinturon') },
-    ...CINTURONES.map((c) => ({
-      valor: c.nombre,
-      etiqueta: c.nombre,
-      punto: fondoCinturon(c),
-    })),
   ];
 
   /**
@@ -639,18 +630,14 @@ export default function Alumnos() {
             {t('alumnos.rolAyuda')}
           </span>
         </label>
-        <label style={{ display: 'block' }}>
-          <Etiqueta>{t('comun.cinturon')}</Etiqueta>
-          <div style={{ marginTop: '0.25rem' }}>
-            <SelectMenu
-              valor={form.belt}
-              onChange={(v) => setForm({ ...form, belt: v })}
-              etiquetaAria={t('comun.cinturon')}
-              placeholder={t('comun.sinCinturon')}
-              opciones={opcionesCinturon}
-            />
-          </div>
-        </label>
+        {cinturones.campos.map(({ clave, etiqueta, ...campo }) => (
+          <label key={clave} style={{ display: 'block' }}>
+            <Etiqueta>{etiqueta}</Etiqueta>
+            <div style={{ marginTop: '0.25rem' }}>
+              <SelectMenu {...campo} etiquetaAria={etiqueta} />
+            </div>
+          </label>
+        ))}
         <label style={{ display: 'block' }}>
           <Etiqueta>{t('ficha.entrenaDesde')}</Etiqueta>
           {/* Calendario propio y no `type="date"`: esta es justo la fecha
@@ -893,7 +880,7 @@ export default function Alumnos() {
           <thead>
             <tr>
               <th>{t('comun.nombre')}</th>
-              <th>{t('comun.cinturon')}</th>
+              {usaCinturones && <th>{t('comun.cinturon')}</th>}
               <th>{t('comun.rol')}</th>
               <th>{t('comun.telefono')}</th>
               <th>{t('comun.estado')}</th>
@@ -903,7 +890,7 @@ export default function Alumnos() {
           <tbody>
             {visibles.length === 0 && (
               <tr data-vacio>
-                <td colSpan={6} className="muted" style={{ padding: '1rem' }}>
+                <td colSpan={usaCinturones ? 6 : 5} className="muted" style={{ padding: '1rem' }}>
                   {buscado ? t('pag.sinResultados') : t('comun.ninguno')}
                 </td>
               </tr>
@@ -930,9 +917,11 @@ export default function Alumnos() {
                     </div>
                   </div>
                 </td>
-                <td data-etq={t('comun.cinturon')}>
-                  <Cinturon nombre={p.belt} />
-                </td>
+                {usaCinturones && (
+                  <td data-etq={t('comun.cinturon')}>
+                    <Cinturones belts={p.belts} />
+                  </td>
+                )}
                 <td className="muted" data-etq={t('comun.rol')}>
                   {t(`rol.${p.role}` as ClaveTexto)}
                 </td>

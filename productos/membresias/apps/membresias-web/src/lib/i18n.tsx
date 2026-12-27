@@ -217,8 +217,12 @@ const es = {
   'comun.correo': 'Correo',
   'comun.telefono': 'Teléfono',
   'comun.rol': 'Rol',
+  'comun.arte': 'Arte marcial',
   'comun.cinturon': 'Cinturón',
   'comun.sinCinturon': 'Sin cinturón',
+  // En un club con varias artes, cada alumno puede entrenar unas sí y otras no.
+  'comun.loEntrena': 'Lo entrena',
+  'comun.noLoEntrena': 'No lo entrena',
   'comun.estado': 'Estado',
   'comun.activo': 'Activo',
   'comun.inactivo': 'Inactivo',
@@ -411,6 +415,7 @@ const es = {
   'filtros.pago': 'Estado de pago',
   'filtros.acceso': 'Acceso a la app',
   'filtros.todos': 'Todos',
+  'filtros.todasArtes': 'Todas las artes',
   'filtros.todosCinturones': 'Todos los cinturones',
   'filtros.todosRoles': 'Todos los roles',
   'acceso.activos': 'Con acceso',
@@ -470,6 +475,17 @@ const es = {
   'logo.ayuda':
     'Cualquier imagen de hasta 20 MB. Se reduce sola a 512 × 512 px sin recortar y respeta el fondo transparente. Sale en el carnet y en el panel de tus alumnos.',
   'logo.guardado': 'Escudo actualizado.',
+
+  // ── Las artes que enseña el club ────────────────────────────────────────────
+  'artes.boton': 'Artes marciales',
+  'artes.titulo': '¿Qué artes marciales enseña tu club?',
+  'artes.ayuda':
+    'De aquí salen los cinturones que le pones a cada alumno. Si más adelante quitas un arte, los cinturones que ya tenían se guardan y vuelven cuando la agregues otra vez.',
+  'artes.conCinturones': 'Con cinturones',
+  'artes.enElPortal':
+    'Tu club todavía no lo ha dicho. Se elige en su ficha de DINAMYT, y de ahí salen los cinturones que le pones a cada alumno.',
+  'artes.elegirEnPortal': 'Elegir en DINAMYT',
+  'artes.guardadas': 'Artes del club actualizadas.',
 
   // Días de clase, vistos por el alumno
   'clases.titulo': 'Clases del club',
@@ -982,8 +998,11 @@ const en: Record<ClaveTexto, string> = {
   'comun.correo': 'Email',
   'comun.telefono': 'Phone',
   'comun.rol': 'Role',
+  'comun.arte': 'Martial art',
   'comun.cinturon': 'Belt',
   'comun.sinCinturon': 'No belt',
+  'comun.loEntrena': 'Trains it',
+  'comun.noLoEntrena': 'Does not train it',
   'comun.estado': 'Status',
   'comun.activo': 'Active',
   'comun.inactivo': 'Inactive',
@@ -1142,6 +1161,7 @@ const en: Record<ClaveTexto, string> = {
   'filtros.pago': 'Payment status',
   'filtros.acceso': 'App access',
   'filtros.todos': 'All',
+  'filtros.todasArtes': 'All arts',
   'filtros.todosCinturones': 'All belts',
   'filtros.todosRoles': 'All roles',
   'acceso.activos': 'With access',
@@ -1189,6 +1209,16 @@ const en: Record<ClaveTexto, string> = {
   'logo.ayuda':
     "Any image up to 20 MB. Shrunk to 512 × 512 px without cropping, keeping a transparent background. It shows on your students' cards and panel.",
   'logo.guardado': 'Crest updated.',
+
+  'artes.boton': 'Martial arts',
+  'artes.titulo': 'Which martial arts does your club teach?',
+  'artes.ayuda':
+    'The belts you give each student come from here. If you remove an art later, the belts they already had are kept and come back when you add it again.',
+  'artes.conCinturones': 'With belts',
+  'artes.enElPortal':
+    "Your club has not said yet. It is set in the club's DINAMYT profile, and the belts you give each student come from there.",
+  'artes.elegirEnPortal': 'Choose in DINAMYT',
+  'artes.guardadas': 'Club arts updated.',
 
   'clases.titulo': 'Club classes',
   'clases.hoySi': 'There is class today',

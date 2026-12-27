@@ -6,6 +6,7 @@ import {
   orgs,
   payments,
   pushSubscriptions,
+  userBelts,
   users,
   type Db,
 } from '@dinamyt/membresias-db';
@@ -181,6 +182,7 @@ async function vaciarOBorrar(db: Db, userId: string): Promise<'borrada' | 'anoni
       updatedAt: ahora,
     })
     .where(eq(memberships.userId, userId));
+  await db.delete(userBelts).where(eq(userBelts.userId, userId));
   // Las notas de sus pagos son texto libre, y suelen llevar nombres.
   await db.update(payments).set({ notes: null }).where(inArray(payments.membershipId, suyas));
   await db

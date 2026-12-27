@@ -152,8 +152,19 @@ export async function asegurarFicha(
       orgId: datos.clubId,
       ecoSub: datos.ecoSub,
     })
+    .onConflictDoNothing()
     .returning();
-  return { ficha: nueva, creada: true, enlazada: false };
+  if (nueva) return { ficha: nueva, creada: true, enlazada: false };
+
+  // La creó mientras tanto el alta que su maestro hizo aquí (`POST /users`): el
+  // portal contesta esa petición y manda este aviso a la vez.
+  const [cruzada] = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.ecoSub, datos.ecoSub), eq(users.orgId, datos.clubId)))
+    .limit(1);
+  if (!cruzada) throw new Error('Ese correo ya tiene ficha en otro club.');
+  return { ficha: cruzada, creada: false, enlazada: false };
 }
 
 export interface FichaAprovisionada {

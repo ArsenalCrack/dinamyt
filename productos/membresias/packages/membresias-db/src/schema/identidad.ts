@@ -5,8 +5,11 @@ import {
   text,
   boolean,
   date,
+  integer,
+  jsonb,
   timestamp,
   index,
+  primaryKey,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import { mem, rolUsuarioEnum } from './_schema';
@@ -19,6 +22,27 @@ import { mem, rolUsuarioEnum } from './_schema';
  * Membresías emite sus propios tokens y no necesita ningún servicio externo
  * para funcionar.
  */
+
+/** Un grado de la lista de cinturones de un club. */
+export interface Grado {
+  /** El del catálogo del portal, también en un club que no tiene portal. */
+  id: string;
+  name: string;
+  /** Su puesto, desde 1. */
+  sortOrder: number;
+  /** `#rrggbb`. */
+  color: string;
+  secondaryColor: string | null;
+  /** `solid`, `stripe`, `tip`, `bicolor` o `bands`. */
+  pattern: string;
+}
+
+/** Un arte que enseña un club. Sin `grades`, en ese arte no usa cinturones. */
+export interface Arte {
+  slug: string;
+  name: string;
+  grades: Grado[] | null;
+}
 
 // ── Clubes ───────────────────────────────────────────────────────────────────
 // Los crea el SUPERADMIN. `is_active` es la llave del negocio: apagarlo deja
@@ -59,6 +83,12 @@ export const orgs = mem.table('orgs', {
    * `0019_plan_del_club`.
    */
   planBloqueadoDesde: timestamp('plan_bloqueado_desde', { withTimezone: true }),
+  /**
+   * Qué artes enseña, en orden, y con qué cinturones. Vacío: todavía no lo ha
+   * dicho. Con portal lo escriben sus avisos y se reemplaza entero; sin él, el
+   * maestro. Ver `apps/membresias-api/src/lib/artes.ts`.
+   */
+  arts: jsonb('arts').$type<Arte[]>().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
 });
@@ -97,10 +127,9 @@ export const users = mem.table(
     /** Foto de perfil: data-URL o http. La ve el maestro en el roster. */
     avatarUrl: text('avatar_url'),
     /**
-     * Cinturón del alumno, por nombre y no por enum: el catálogo lo fija la
-     * aplicación (ver `lib/cinturones.ts`) y así añadir un grado nuevo no
-     * obliga a migrar el tipo en las bases que ya existen — mismo criterio que
-     * DINAMYT-LOCAL con sus competidores.
+     * El cinturón de antes de que hubiera varias artes. Nadie lo lee: vive en
+     * `user_belts` desde la migración 0023, y esta columna espera una versión
+     * por si hay que volver atrás.
      */
     belt: varchar('belt', { length: 40 }),
     /**
@@ -206,4 +235,32 @@ export const users = mem.table(
       .on(t.ecoSub)
       .where(sql`${t.ecoSub} is not null`),
   ],
+);
+
+// ── Cinturones ───────────────────────────────────────────────────────────────
+/**
+ * Qué artes entrena una persona y qué cinturón lleva en cada una. Una fila sin
+ * `name` es que lo entrena y todavía no tiene.
+ *
+ * El nombre es el que tenía el cinturón cuando se lo ganó; el puesto y los
+ * colores siguen a la lista del club. `gradeId` no tiene llave foránea: el
+ * catálogo es del portal.
+ */
+export const userBelts = mem.table(
+  'user_belts',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** El `slug` del arte. */
+    art: varchar('art', { length: 80 }).notNull(),
+    gradeId: uuid('grade_id'),
+    name: varchar('name', { length: 50 }),
+    sortOrder: integer('sort_order'),
+    color: varchar('color', { length: 7 }),
+    secondaryColor: varchar('secondary_color', { length: 7 }),
+    pattern: varchar('pattern', { length: 20 }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.art] })],
 );

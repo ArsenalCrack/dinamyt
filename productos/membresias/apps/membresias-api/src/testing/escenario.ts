@@ -5,6 +5,8 @@ import { buildApp } from '../app';
 import { firmarToken } from '../lib/auth/tokens';
 import { hashPassword } from '../lib/auth/passwords';
 import { reiniciarLimites } from '../lib/auth/rate-limit';
+import { cambiosDeCinturon, guardarCinturones } from '../lib/cinturones';
+import { PLANTILLAS } from '../lib/plantillas';
 
 /**
  * Escenario base de los tests: un club con su maestro, un auxiliar y dos
@@ -17,6 +19,9 @@ import { reiniciarLimites } from '../lib/auth/rate-limit';
  * que no tiene nada que ver con lo que estaba probando—. Abriendo todos los
  * días, la fecha del test da igual. Los específicos del calendario siembran su
  * propio horario o lo borran.
+ *
+ * Los dos enseñan hapkido con sus once grados, como quedaron los clubes que ya
+ * existían cuando llegaron las demás artes.
  *
  * Los tokens se firman con el MISMO código que producción (`firmarToken`), así
  * que los specs ejercitan el verificador de verdad en vez de un mock.
@@ -43,6 +48,19 @@ export interface Escenario {
   auth(userId: string): { authorization: string };
 }
 
+/** Un arte con la lista de su plantilla. */
+export const arteDe = (slug: string) => PLANTILLAS.find((a) => a.slug === slug)!;
+
+/** El id de un grado de esa plantilla, por su nombre. */
+export const gradoDe = (slug: string, name: string) =>
+  arteDe(slug).grades!.find((g) => g.name === name)!.id;
+
+export async function ponerCinturon(db: Db, userId: string, slug: string, name: string) {
+  const c = cambiosDeCinturon([arteDe(slug)], [{ art: slug, gradeId: gradoDe(slug, name) }]);
+  if (!c.ok) throw new Error(c.error);
+  await guardarCinturones(db, userId, c.valor);
+}
+
 export async function crearEscenario(): Promise<Escenario> {
   // El contador de rate limiting vive en el proceso y todos los `app.inject`
   // salen de la misma IP: sin esto los tests se van sumando entre ellos y en
@@ -54,11 +72,11 @@ export async function crearEscenario(): Promise<Escenario> {
 
   const [club] = await db
     .insert(orgs)
-    .values({ name: 'Club Central', slug: 'club-central' })
+    .values({ name: 'Club Central', slug: 'club-central', arts: [arteDe('hapkido')] })
     .returning();
   const [clubAjeno] = await db
     .insert(orgs)
-    .values({ name: 'Club Rival', slug: 'club-rival' })
+    .values({ name: 'Club Rival', slug: 'club-rival', arts: [arteDe('hapkido')] })
     .returning();
 
   const filas = await db

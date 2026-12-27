@@ -1,6 +1,7 @@
 'use client';
 
 import axios from 'axios';
+import type { Arte, Cinturon } from './cinturones';
 
 /**
  * Cliente de la API de Membresías. Un solo servidor: esta app ya no consulta al
@@ -63,7 +64,8 @@ export interface Usuario {
   fullName: string;
   phone: string | null;
   avatarUrl: string | null;
-  belt: string | null;
+  /** Uno por arte que entrena, en el orden del club. */
+  belts: Cinturon[];
   /** Desde cuándo entrena, si el maestro lo puso. Ver `GET /mi`. */
   trainsSince: string | null;
   /**
@@ -107,6 +109,8 @@ export interface Club {
   city: string | null;
   /** Escudo del club: dirección, no la imagen. Ver `urlFoto`. */
   logoUrl: string | null;
+  /** Las artes que enseña, con sus cinturones. Vacío: aún no lo ha dicho. */
+  arts: Arte[];
   /**
    * El maestro del club (la cuenta con rol `owner`). Viene con la sesión
    * porque lo firma el carnet, y así ninguna pantalla lo pide aparte.
@@ -167,7 +171,10 @@ export function obtenerUsuario(): Usuario | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as Usuario) : null;
+    if (!raw) return null;
+    const u = JSON.parse(raw) as Usuario;
+    // Una versión anterior de la app lo guardaba sin `belts`.
+    return { ...u, belts: u.belts ?? [] };
   } catch {
     return null;
   }

@@ -21,7 +21,7 @@ export interface GrupoFiltro {
   opciones: OpcionFiltro[];
   /**
    * `chips` para tres o cuatro opciones que se quieren ver todas de un golpe;
-   * `menu` para las listas largas (los once cinturones, las clases del club).
+   * `menu` para las listas largas (los cinturones, las clases del club).
    */
   tipo?: 'chips' | 'menu';
   /** Qué valor significa «sin filtrar». Por defecto, el vacío. */
@@ -63,7 +63,7 @@ export function Filtros({
   busqueda,
   onBuscar,
   placeholder,
-  grupos,
+  grupos: pedidos,
   total,
   plegarCon,
   onLimpiar,
@@ -85,6 +85,10 @@ export function Filtros({
 }) {
   const { t } = useI18n();
 
+  // Un valor guardado que hoy no se ofrece cuenta como sin poner.
+  const grupos = pedidos.map((g) =>
+    g.opciones.some((o) => o.valor === g.valor) ? g : { ...g, valor: g.neutro ?? '' },
+  );
   const puestos = grupos.filter((g) => g.valor !== (g.neutro ?? ''));
 
   /**
@@ -216,7 +220,7 @@ export function Filtros({
                 onClick={() => g.onChange(g.neutro ?? '')}
               >
                 <span className="muted">{g.etiqueta}:</span>
-                <b>{elegida?.etiqueta ?? g.valor}</b>
+                <b>{elegida?.etiqueta}</b>
                 <span aria-hidden="true">✕</span>
               </button>
             );

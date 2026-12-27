@@ -17,7 +17,6 @@ interface Mes {
     userId: string;
     fullName: string;
     role: string;
-    belt: string | null;
     cumple: number;
   }[];
   excepciones: { id: string; date: string; isClosed: boolean; note: string | null }[];

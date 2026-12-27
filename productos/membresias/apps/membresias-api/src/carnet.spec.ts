@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { users } from '@dinamyt/membresias-db';
-import { crearEscenario, type Escenario } from './testing/escenario';
+import { crearEscenario, gradoDe, type Escenario } from './testing/escenario';
 import { todayStr } from './lib/billing';
 
 /**
@@ -91,7 +91,10 @@ describe('membresias-api — vigencia del carnet', () => {
       method: 'PATCH',
       url: `/users/${e.ids.alumno}`,
       headers: e.auth(e.ids.owner),
-      payload: { fullName: 'Alumno Uno Corregido', belt: 'Verde' },
+      payload: {
+        fullName: 'Alumno Uno Corregido',
+        belts: [{ art: 'hapkido', gradeId: gradoDe('hapkido', 'Verde') }],
+      },
     });
     expect(r.statusCode).toBe(200);
     // Cambiar el nombre o el cinturón cambia lo que dice el carnet, pero no

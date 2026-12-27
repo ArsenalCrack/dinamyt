@@ -162,6 +162,13 @@
       "when": 1791984314142,
       "tag": "0022_eliminar_del_club",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798243200000,
+      "tag": "0023_cinturon_por_arte",
+      "breakpoints": true
     }
   ]
 }

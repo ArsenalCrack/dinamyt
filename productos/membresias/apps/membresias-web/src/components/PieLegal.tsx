@@ -60,7 +60,7 @@ export function PieLegal() {
       <div className="pie-fila">
         <span className="pie-marca">
           <img src="/logo.png" alt="" width={22} height={22} />
-          DINAMYT Membresías · Hapkido
+          DINAMYT Membresías
         </span>
         <nav className="pie-enlaces">
           {/* Solo si hay portal detrás: un club que usa Membresías por su

@@ -20,7 +20,7 @@ import {
   soloTelefono,
   telefonoValido,
 } from '@/lib/campos';
-import { CINTURONES, fondoCinturon } from '@/lib/cinturones';
+import { useArtes, useCamposDeCinturon, type Cinturon } from '@/lib/cinturones';
 import { avisoError, avisoOk } from '@/lib/toast';
 import { Avatar } from '@/components/Avatar';
 import { CampoContrasena } from '@/components/CampoContrasena';
@@ -31,7 +31,7 @@ import { Contador } from '@/components/Contador';
 import { Etiqueta, LeyendaObligatorios } from '@/components/Etiqueta';
 import { Carnet } from '@/components/Carnet';
 import { AccesoQR } from '@/components/AccesoQR';
-import { Cinturon } from '@/components/Cinturon';
+import { Cinturones } from '@/components/Cinturones';
 import { SelectMenu } from '@/components/SelectMenu';
 import { CampoDinero } from '@/components/CampoDinero';
 import { VerMas } from '@/components/Paginacion';
@@ -42,7 +42,7 @@ interface Persona {
   fullName: string;
   phone: string | null;
   avatarUrl: string | null;
-  belt: string | null;
+  belts: Cinturon[];
   trainsSince: string | null;
   birthDate: string | null;
   /** Cuándo se le expidió el carnet. Ver `POST /users/:id/carnet`. */
@@ -175,22 +175,27 @@ export default function Ficha() {
     // forma parte — así que el suyo no había forma de tocarlo.
     email: '',
     phone: '',
-    belt: '',
     trainsSince: '',
     birthDate: '',
     bloodType: '',
     emergencyName: '',
     emergencyPhone: '',
   });
+  const usaCinturones = useArtes().conCinturones.length > 0;
+  const [cinturonesElegidos, setCinturonesElegidos] = useState<Record<string, string>>({});
+  const cinturones = useCamposDeCinturon(
+    persona?.belts ?? [],
+    cinturonesElegidos,
+    setCinturonesElegidos,
+  );
   /**
-   * El cinturón con el que se abrió la ficha.
+   * Acaba de subir de grado.
    *
-   * Sirve para una sola cosa: darse cuenta de que acaba de subir de grado. El
-   * carnet que el alumno lleva encima dice el cinturón anterior, y eso —al
+   * El carnet que el alumno lleva encima dice el cinturón anterior, y eso —al
    * revés que corregirle el tipo de sangre— no se arregla en la próxima
    * impresión: hay que reexpedirlo y darle el nuevo.
    */
-  const [gradoGuardado, setGradoGuardado] = useState<string | null>(null);
+  const [subioDeGrado, setSubioDeGrado] = useState(false);
   const [plan, setPlan] = useState({
     currentPlanId: '',
     status: 'activo',
@@ -248,13 +253,13 @@ export default function Ficha() {
         fullName: pe.data.fullName,
         email: pe.data.email,
         phone: pe.data.phone ?? '',
-        belt: pe.data.belt ?? '',
         trainsSince: pe.data.trainsSince ?? '',
         birthDate: pe.data.birthDate ?? '',
         bloodType: pe.data.bloodType ?? '',
         emergencyName: pe.data.emergencyName ?? '',
         emergencyPhone: pe.data.emergencyPhone ?? '',
       });
+      setCinturonesElegidos({});
       setPlan({
         currentPlanId: m?.currentPlanId ?? '',
         status: m?.status ?? 'activo',
@@ -368,14 +373,14 @@ export default function Ficha() {
       avisoError(t('comun.telefonoCorto'));
       return;
     }
-    const subioDeGrado = (datos.belt || null) !== (persona?.belt ?? null) && Boolean(datos.belt);
+    const belts = cinturones.pedidos();
     setGuardando('datos');
     try {
       await api.patch(`/users/${id}`, {
         fullName: datos.fullName,
         email: datos.email,
         phone: datos.phone || null,
-        belt: datos.belt || null,
+        belts,
         trainsSince: datos.trainsSince || null,
         // Solo la manda el maestro: la API rechaza con un 403 al auxiliar que
         // lo intente, así que enviarla desde su pantalla sería un error seguro
@@ -387,7 +392,7 @@ export default function Ficha() {
       });
       // Cambió de cinturón: el aviso de reexpedir se queda en pantalla hasta
       // que se reexpide o se recarga la ficha.
-      setGradoGuardado(subioDeGrado ? (datos.belt || null) : null);
+      setSubioDeGrado(belts.some((b) => b.gradeId));
       await cargar();
       // Si es MI ficha, la sesión en memoria acaba de quedarse vieja: sin
       // esto, «Mi grado» seguía enseñando el cinturón anterior —o ninguno—
@@ -415,7 +420,7 @@ export default function Ficha() {
   async function reexpedirCarnet() {
     try {
       await api.post(`/users/${id}/carnet`, {});
-      setGradoGuardado(null);
+      setSubioDeGrado(false);
       await cargar();
       if (esMiFicha) await refrescar();
       avisoOk(t('carnet.reexpedido'));
@@ -571,14 +576,6 @@ export default function Ficha() {
     valor: p.id,
     etiqueta: `${p.name} · ${fmtMoneda(p.price)}`,
   }));
-  const opcionesCinturon = [
-    { valor: '', etiqueta: t('comun.sinCinturon') },
-    ...CINTURONES.map((c) => ({
-      valor: c.nombre,
-      etiqueta: c.nombre,
-      punto: fondoCinturon(c),
-    })),
-  ];
 
   return (
     <main style={{ maxWidth: 1000, margin: '0 auto', padding: '1.5rem' }}>
@@ -600,9 +597,11 @@ export default function Ficha() {
             <p className="muted" style={{ fontSize: '0.78rem' }}>
               {persona?.email}
             </p>
-            <div style={{ marginTop: '0.2rem' }}>
-              <Cinturon nombre={persona?.belt} />
-            </div>
+            {usaCinturones && (
+              <div style={{ marginTop: '0.2rem' }}>
+                <Cinturones belts={persona?.belts} />
+              </div>
+            )}
           </div>
         </div>
         <Link href="/alumnos" className="btn btn-outline btn-sm">
@@ -678,7 +677,7 @@ export default function Ficha() {
               sangre o un teléfono no obliga a reexpedir nada. El grado sí: el
               papel que el alumno lleva en el bolsillo dice el anterior, y ese
               papel es el que enseña. */}
-          {gradoGuardado && (
+          {subioDeGrado && (
             <div
               className="card"
               style={{
@@ -716,7 +715,7 @@ export default function Ficha() {
             rol={t(`rol.${persona?.role ?? 'student'}` as ClaveTexto)}
             tipo={t(`carnet.tipo.${persona?.role ?? 'student'}` as ClaveTexto)}
             foto={persona?.avatarUrl}
-            cinturon={persona?.belt}
+            belts={persona?.belts}
             sangre={persona?.bloodType}
             emergenciaNombre={persona?.emergencyName}
             emergenciaTelefono={persona?.emergencyPhone}
@@ -908,10 +907,12 @@ export default function Ficha() {
               <dt className="muted" style={{ fontSize: '0.72rem' }}>{t('comun.telefono')}</dt>
               <dd>{persona.phone || '—'}</dd>
             </div>
-            <div>
-              <dt className="muted" style={{ fontSize: '0.72rem' }}>{t('comun.cinturon')}</dt>
-              <dd><Cinturon nombre={persona.belt} /></dd>
-            </div>
+            {usaCinturones && (
+              <div>
+                <dt className="muted" style={{ fontSize: '0.72rem' }}>{t('comun.cinturon')}</dt>
+                <dd><Cinturones belts={persona.belts} /></dd>
+              </div>
+            )}
             <div>
               <dt className="muted" style={{ fontSize: '0.72rem' }}>
                 {t('ficha.entrenaDesde')}
@@ -1044,16 +1045,14 @@ export default function Ficha() {
                 {t('comun.telefonoCorto')}
               </p>
             )}
-            <Etiqueta>{t('comun.cinturon')}</Etiqueta>
-            <div style={{ margin: '0.25rem 0 0.9rem' }}>
-              <SelectMenu
-                valor={datos.belt}
-                onChange={(v) => setDatos({ ...datos, belt: v })}
-                etiquetaAria={t('comun.cinturon')}
-                placeholder={t('comun.sinCinturon')}
-                opciones={opcionesCinturon}
-              />
-            </div>
+            {cinturones.campos.map(({ clave, etiqueta, ...campo }) => (
+              <div key={clave}>
+                <Etiqueta>{etiqueta}</Etiqueta>
+                <div style={{ margin: '0.25rem 0 0.9rem' }}>
+                  <SelectMenu {...campo} etiquetaAria={etiqueta} />
+                </div>
+              </div>
+            ))}
 
             {/* La antigüedad real: un club que estrena la app trae alumnos con
                 años encima, y su cuenta es de esta semana. Por eso el

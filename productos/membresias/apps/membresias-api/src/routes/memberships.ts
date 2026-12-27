@@ -31,7 +31,8 @@ import { orgDelRequest, requireClub, requireRole } from '../plugins/auth';
 import { ensureMembership } from '../lib/memberships';
 import { diasDeClase, esDiaClase, lunesDe } from '../lib/schedule';
 import { leerPagina, patron } from '../lib/paginacion';
-import { cinturon } from '../lib/cinturones';
+import { artesDe } from '../lib/artes';
+import { cinturonesDe } from '../lib/cinturones';
 import {
   ESTADOS_COBRO,
   ORDENES_ROSTER,
@@ -40,6 +41,7 @@ import {
   opcion,
   opcionOpcional,
   ordenDeGente,
+  porCinturon,
 } from '../lib/filtros';
 import { columnaImagenLigera, direccionFoto } from '../lib/imagenes';
 import {
@@ -257,7 +259,7 @@ export async function membershipsRoutes(app: FastifyInstance) {
   // ── GET /memberships — roster del club, por páginas (owner/staff) ─────────
   //
   // Responde `{ items, total }`. Acepta `q` (nombre o correo), `limit`,
-  // `offset`, `userId`, `groupId`, `belt`, `estado` (de cobro) y `orden`.
+  // `offset`, `userId`, `groupId`, `art`, `grade`, `estado` (de cobro) y `orden`.
   //
   // Dos avisos sobre el filtrado, porque los dos eran errores de verdad:
   //
@@ -283,13 +285,15 @@ export async function membershipsRoutes(app: FastifyInstance) {
       const {
         userId,
         groupId,
-        belt,
+        art,
+        grade,
         estado: cobro,
         orden,
       } = req.query as {
         userId?: string;
         groupId?: string;
-        belt?: string;
+        art?: string;
+        grade?: string;
         estado?: string;
         orden?: string;
       };
@@ -301,10 +305,9 @@ export async function membershipsRoutes(app: FastifyInstance) {
         eq(users.role, 'student' as const),
       ];
       if (userId) conds.push(eq(users.id, userId));
-      // El cinturón, por el nombre exacto del catálogo. Uno inventado no filtra
-      // nada: una lista vacía se leería como «este club no tiene alumnos».
-      const grado = cinturon(belt);
-      if (belt && grado.ok && grado.valor) conds.push(eq(users.belt, grado.valor));
+      const artes = await artesDe(db, orgId);
+      const { filtro, arte } = porCinturon(artes, { art, grade });
+      if (filtro) conds.push(filtro);
       if (q) {
         const p = patron(q);
         conds.push(or(ilike(users.fullName, p), ilike(users.email, p))!);
@@ -410,7 +413,7 @@ export async function membershipsRoutes(app: FastifyInstance) {
                      and ${memberships.orgId} = ${orgId}) asc nulls last`,
               asc(users.fullName),
             ]
-          : ordenDeGente(ordenPedido);
+          : ordenDeGente(ordenPedido, arte);
 
       // Las columnas van explícitas por la foto: con `select()` a secas, un
       // club de 200 alumnos arrastraba su retrato entero —decenas de KB por
@@ -423,7 +426,6 @@ export async function membershipsRoutes(app: FastifyInstance) {
             email: users.email,
             phone: users.phone,
             avatarUrl: columnaImagenLigera(users.avatarUrl),
-            belt: users.belt,
             role: users.role,
             updatedAt: users.updatedAt,
           })
@@ -446,6 +448,7 @@ export async function membershipsRoutes(app: FastifyInstance) {
             .where(and(eq(memberships.orgId, orgId), inArray(memberships.userId, ids)))
         : [];
       const byUser = new Map(local.map((m) => [m.userId, m]));
+      const cinturones = await cinturonesDe(db, artes, ids);
 
       // El NOMBRE de la clase, no solo su id: la lista lo enseña en cada fila, y
       // sin esto la pantalla tendría que pedir las clases por su cuenta para
@@ -464,7 +467,7 @@ export async function membershipsRoutes(app: FastifyInstance) {
           email: p.email,
           phone: p.phone,
           avatarUrl: direccionFoto(p),
-          belt: p.belt,
+          belts: cinturones.get(p.id)!,
           /** Carnet QR del alumno: lo que lee la cámara en el check-in. */
           qr: p.id,
           checkinPin: m?.checkinPin ?? null,

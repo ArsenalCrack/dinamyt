@@ -7,7 +7,14 @@ import { asegurarFicha } from '../lib/aprovisionar';
 import { suprimirFichaDeCuenta } from '../lib/eliminar-del-club';
 import { adoptarClub, asegurarClub, fijarPlan, rellenarEscudo } from '../lib/plan-del-club';
 import { syncSecret } from '../config';
-import { cinturon } from '../lib/cinturones';
+import { artesDe, artesDelPortal, fijarArtes } from '../lib/artes';
+import {
+  alDia,
+  cinturonDeAntes,
+  cinturonesDelPortal,
+  guardarCinturones,
+  reemplazarCinturones,
+} from '../lib/cinturones';
 import { imagenGuardada } from '../lib/imagenes';
 import { todayStr } from '../lib/billing';
 import {
@@ -51,11 +58,9 @@ import {
  * ── Por qué no falla entera ──
  *
  * Cada campo se valida por su cuenta y lo que no pasa se devuelve en
- * `rechazados` en vez de tumbar el aviso completo. Los catálogos de las dos
- * apps son el mismo hoy (los cinturones, sin ir más lejos), pero el día que uno
- * se adelante al otro es preferible que llegue la foto y se quede el grado
- * viejo, a que no llegue nada y nadie se entere. El portal registra en su log
- * lo que se rechazó.
+ * `rechazados` en vez de tumbar el aviso completo: es preferible que llegue la
+ * foto y se quede el teléfono viejo, a que no llegue nada y nadie se entere. El
+ * portal registra en su log lo que se rechazó.
  */
 
 /** Un `eco_sub` / `eco_org_id` con forma de UUID; otra cosa no va a Postgres. */
@@ -81,9 +86,23 @@ interface Rechazo {
 }
 
 /**
- * Pasa un campo por su validador y lo apunta en `cambios` o en `rechazados`.
+ * Pasa un campo por su validador; si no pasa, lo apunta en `rechazados`.
  * `undefined` no se toca: el aviso manda solo lo que cambió.
  */
+function leer<T>(
+  campo: string,
+  valor: unknown,
+  validar: (v: never) => Campo<T>,
+  rechazados: Rechazo[],
+): T | undefined {
+  if (valor === undefined) return undefined;
+  const r = validar(valor as never);
+  if (r.ok) return r.valor;
+  rechazados.push({ campo, motivo: r.error });
+  return undefined;
+}
+
+/** Lo mismo para una columna de la ficha: lo deja en `cambios`. */
 function aplicar(
   campo: string,
   valor: unknown,
@@ -91,10 +110,8 @@ function aplicar(
   cambios: Record<string, unknown>,
   rechazados: Rechazo[],
 ) {
-  if (valor === undefined) return;
-  const r = validar(valor as never);
-  if (r.ok) cambios[campo] = r.valor;
-  else rechazados.push({ campo, motivo: r.error });
+  const leido = leer(campo, valor, validar, rechazados);
+  if (leido !== undefined) cambios[campo] = leido;
 }
 
 export async function syncRoutes(app: FastifyInstance) {
@@ -116,6 +133,9 @@ export async function syncRoutes(app: FastifyInstance) {
       fullName?: string;
       phone?: string | null;
       avatarUrl?: string | null;
+      /** Todos sus cinturones, uno por arte: se reemplazan enteros. */
+      belts?: unknown;
+      /** El de hapkido, por su nombre: lo que mandaba el portal de antes. */
       belt?: string | null;
       trainsSince?: string | null;
       birthDate?: string | null;
@@ -133,7 +153,11 @@ export async function syncRoutes(app: FastifyInstance) {
     aplicar('fullName', body.fullName, nombreCompleto, cambios, rechazados);
     aplicar('phone', body.phone, (v) => telefono(v), cambios, rechazados);
     aplicar('avatarUrl', body.avatarUrl, (v) => imagenGuardada(v, 'La foto'), cambios, rechazados);
-    aplicar('belt', body.belt, (v) => cinturon(v), cambios, rechazados);
+    const belts = leer('belts', body.belts, cinturonesDelPortal, rechazados);
+    const belt =
+      body.belts === undefined
+        ? leer('belt', body.belt, (v) => textoOpcional(v, 50, 'El cinturón'), rechazados)
+        : undefined;
     // Sin tope por arriba en el pasado —hay maestros con alumnos de los
     // noventa— y el futuro cortado hoy: nadie empezó a entrenar mañana.
     aplicar(
@@ -165,27 +189,36 @@ export async function syncRoutes(app: FastifyInstance) {
       rechazados,
     );
 
-    if (Object.keys(cambios).length === 0) {
-      return { encontrada: false, aplicados: [], rechazados };
+    const aplicados = [
+      ...Object.keys(cambios),
+      ...(belts ? ['belts'] : belt !== undefined ? ['belt'] : []),
+    ];
+    if (aplicados.length === 0) {
+      return { encontrada: false, aplicados, rechazados };
     }
 
     // Cruza clubes a propósito: quien llama es el ecosistema y no pertenece a
     // ninguno. El filtro real es `eco_sub`, que solo escribe la reconciliación.
     return sinFiltroDeClub(req.server.db, async (db: Db) => {
-      const filas = await db
+      const [ficha] = await db
         .update(users)
         .set({ ...cambios, updatedAt: new Date() })
         .where(eq(users.ecoSub, ecoSub))
-        .returning({ id: users.id });
+        .returning({ id: users.id, orgId: users.orgId });
+
+      if (ficha && (belts || belt !== undefined)) {
+        const artes = ficha.orgId ? await artesDe(db, ficha.orgId) : [];
+        if (belts) {
+          await reemplazarCinturones(db, ficha.id, belts.map((c) => alDia(artes, c)));
+        } else if (belt !== undefined) {
+          await guardarCinturones(db, ficha.id, [cinturonDeAntes(artes, belt)]);
+        }
+      }
 
       // Sin ficha aquí no es un error: esa persona pertenece a un club del
       // portal que todavía no usa Membresías. Su ficha nacerá con los datos ya
       // buenos la primera vez que entre (ver `lib/aprovisionar.ts`).
-      return {
-        encontrada: filas.length > 0,
-        aplicados: Object.keys(cambios),
-        rechazados,
-      };
+      return { encontrada: Boolean(ficha), aplicados, rechazados };
     });
   });
 
@@ -244,6 +277,12 @@ export async function syncRoutes(app: FastifyInstance) {
        * Cambiarlo sigue siendo cosa de `POST /sync/club`.
        */
       logoUrl?: string | null;
+      /**
+       * Qué artes enseña y con qué cinturones. Al revés que el escudo, aquí
+       * manda siempre el portal: este aviso llega cada mañana y repone lo que
+       * se hubiera perdido por el camino.
+       */
+      arts?: unknown;
     };
 
     const ecoOrgId =
@@ -259,6 +298,11 @@ export async function syncRoutes(app: FastifyInstance) {
       const r = imagenGuardada(body.logoUrl, 'El escudo');
       if (r.ok) escudo = r.valor;
       else req.log.warn({ ecoOrgId, motivo: r.error }, 'escudo rechazado en /sync/plan');
+    }
+
+    const artes = body.arts === undefined ? null : artesDelPortal(body.arts);
+    if (artes && !artes.ok) {
+      req.log.warn({ ecoOrgId, motivo: artes.error }, 'artes rechazadas en /sync/plan');
     }
 
     // `alDia` tiene que venir explícito. Un valor ausente que cayera a `true`
@@ -324,6 +368,7 @@ export async function syncRoutes(app: FastifyInstance) {
           logoUrl: escudo,
         });
         if (nuevo) {
+          if (artes?.ok) await fijarArtes(db, nuevo.id, artes.valor);
           req.log.info(
             { club: nuevo.id, ecoOrgId },
             'club creado desde el ecosistema: tiene plan de Membresías',
@@ -352,6 +397,8 @@ export async function syncRoutes(app: FastifyInstance) {
         escudoDicho = 'puesto';
         req.log.info({ club: club.id, ecoOrgId }, 'escudo del club puesto desde el ecosistema');
       }
+
+      if (artes?.ok) await fijarArtes(db, club.id, artes.valor);
 
       const r = await fijarPlan(db, club.id, body.alDia as boolean);
       if (r.cambio) {
@@ -384,6 +431,8 @@ export async function syncRoutes(app: FastifyInstance) {
       name?: string;
       city?: string | null;
       logoUrl?: string | null;
+      /** Todas las artes que enseña, con sus grados: se reemplazan enteras. */
+      arts?: unknown;
     };
 
     const ecoOrgId =
@@ -404,23 +453,24 @@ export async function syncRoutes(app: FastifyInstance) {
     aplicar('logoUrl', body.logoUrl, (v) => imagenGuardada(v, 'El escudo'), cambios, rechazados);
     // Un club sin nombre no existe: mejor quedarse con el que había.
     if (cambios.name === null) delete cambios.name;
+    // Aparte de `cambios`: una lista nueva repasa a quien ya lleva cinturón
+    // (ver `fijarArtes`).
+    const artes = leer('arts', body.arts, artesDelPortal, rechazados);
 
-    if (Object.keys(cambios).length === 0) {
-      return { encontrado: false, aplicados: [], rechazados };
+    const aplicados = [...Object.keys(cambios), ...(artes ? ['arts'] : [])];
+    if (aplicados.length === 0) {
+      return { encontrado: false, aplicados, rechazados };
     }
 
     return sinFiltroDeClub(req.server.db, async (db: Db) => {
-      const filas = await db
+      const [club] = await db
         .update(orgs)
         .set({ ...cambios, updatedAt: new Date() })
         .where(eq(orgs.ecoOrgId, ecoOrgId))
         .returning({ id: orgs.id });
+      if (club && artes) await fijarArtes(db, club.id, artes);
 
-      return {
-        encontrado: filas.length > 0,
-        aplicados: Object.keys(cambios),
-        rechazados,
-      };
+      return { encontrado: Boolean(club), aplicados, rechazados };
     });
   });
 
@@ -731,6 +781,9 @@ export async function syncRoutes(app: FastifyInstance) {
       email?: string;
       fullName?: string;
       role?: string;
+      /** Los cinturones que ya tuviera en el portal, si tiene alguno. */
+      belts?: unknown;
+      trainsSince?: string | null;
     };
     const ecoSub =
       typeof body.ecoSub === 'string' && UUID.test(body.ecoSub) ? body.ecoSub : null;
@@ -787,6 +840,18 @@ export async function syncRoutes(app: FastifyInstance) {
           fullName: body.fullName,
           role: body.role,
         });
+        const belts = cinturonesDelPortal(body.belts);
+        if (belts.ok) {
+          const artes = await artesDe(db, club.id);
+          await guardarCinturones(db, r.ficha.id, belts.valor.map((c) => alDia(artes, c)));
+        }
+        const desde = fecha(body.trainsSince, 'La fecha de inicio', { max: todayStr() });
+        if (desde.ok && desde.valor) {
+          await db
+            .update(users)
+            .set({ trainsSince: desde.valor })
+            .where(eq(users.id, r.ficha.id));
+        }
         req.log.info(
           { usuario: r.ficha.id, club: club.id, creada: r.creada, enlazada: r.enlazada },
           'alta desde el portal: entró al club',

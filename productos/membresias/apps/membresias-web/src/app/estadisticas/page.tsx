@@ -7,7 +7,7 @@ import { api, mensajeError } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { fmtFecha, fmtMoneda } from '@/lib/formato';
-import { cinturonPorNombre, fondoCinturon } from '@/lib/cinturones';
+import { fondoCinturon, useArtes } from '@/lib/cinturones';
 import { Cargando } from '@/components/Cargando';
 
 interface Estadisticas {
@@ -40,7 +40,14 @@ interface Estadisticas {
     masConstantes: { userId: string; fullName: string; asistencias: number }[];
   };
   planes: { planId: string; name: string; type: string; price: string; alumnos: number }[];
-  cinturones: { belt: string; alumnos: number }[];
+  cinturones: {
+    art: string;
+    name: string;
+    color: string | null;
+    secondaryColor: string | null;
+    pattern: string | null;
+    alumnos: number;
+  }[];
 }
 
 /** 'YYYY-MM' → «jul» en el idioma activo. */
@@ -174,6 +181,7 @@ export default function EstadisticasPage() {
   const router = useRouter();
   const { t, idioma } = useI18n();
   const { user, cargando: cargandoSesion, esStaff } = useAuth();
+  const { conCinturones, arteSiHayVarias } = useArtes();
 
   const [s, setS] = useState<Estadisticas | null>(null);
   const [error, setError] = useState('');
@@ -495,30 +503,29 @@ export default function EstadisticasPage() {
         </section>
 
         {/* ── Alumnos por cinturón ── */}
-        <section className="card" style={{ padding: '1rem' }}>
-          <h2 className="eyebrow" style={{ marginBottom: '0.9rem' }}>
-            {t('stats.porCinturon')}
-          </h2>
-          {s.cinturones.length === 0 ? (
-            <p className="muted" style={{ fontSize: '0.85rem' }}>
-              {t('stats.sinDatos')}
-            </p>
-          ) : (
-            s.cinturones.map((c) => {
-              const cat = cinturonPorNombre(c.belt);
-              return (
+        {conCinturones.length > 0 && (
+          <section className="card" style={{ padding: '1rem' }}>
+            <h2 className="eyebrow" style={{ marginBottom: '0.9rem' }}>
+              {t('stats.porCinturon')}
+            </h2>
+            {s.cinturones.length === 0 ? (
+              <p className="muted" style={{ fontSize: '0.85rem' }}>
+                {t('stats.sinDatos')}
+              </p>
+            ) : (
+              s.cinturones.map((c) => (
                 <Barra
-                  key={c.belt}
-                  etiqueta={c.belt}
+                  key={`${c.art} ${c.name}`}
+                  etiqueta={[c.name, arteSiHayVarias(c.art)].filter(Boolean).join(' · ')}
                   valor={c.alumnos}
                   maximo={maxCinturon}
-                  punto={cat ? fondoCinturon(cat) : undefined}
-                  color={cat?.color}
+                  punto={fondoCinturon(c)}
+                  color={c.color ?? undefined}
                 />
-              );
-            })
-          )}
-        </section>
+              ))
+            )}
+          </section>
+        )}
       </div>
     </main>
   );

@@ -67,6 +67,17 @@ export const MAX_CLASES = 9999;
  */
 export type Campo<T> = { ok: true; valor: T } | { ok: false; error: string };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Con forma de UUID; otra cosa no se le pasa a Postgres. */
+export const esUuid = (valor: unknown): valor is string =>
+  typeof valor === 'string' && UUID.test(valor);
+
+/** Cómo llegan del catálogo un arte y los colores de un cinturón. */
+export const SLUG = /^[a-z0-9-]{1,80}$/;
+export const COLOR = /^#[0-9a-f]{6}$/;
+export const PATRONES = ['solid', 'stripe', 'tip', 'bicolor', 'bands'];
+
 const bien = <T>(valor: T): Campo<T> => ({ ok: true, valor });
 const mal = (error: string): Campo<never> => ({ ok: false, error });
 

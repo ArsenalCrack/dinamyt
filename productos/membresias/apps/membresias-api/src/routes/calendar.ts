@@ -62,7 +62,6 @@ export async function calendarRoutes(app: FastifyInstance) {
             userId: users.id,
             fullName: users.fullName,
             role: users.role,
-            belt: users.belt,
             birthDate: users.birthDate,
           })
           .from(users)
@@ -137,7 +136,6 @@ export async function calendarRoutes(app: FastifyInstance) {
             userId: u.userId,
             fullName: u.fullName,
             role: u.role,
-            belt: u.belt,
             cumple: anosQueCumple(u.birthDate!, ano),
           }))
           .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)),

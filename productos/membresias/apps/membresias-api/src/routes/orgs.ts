@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, ilike, isNull, ne, or, sql } from 'drizzle-orm';
-import { orgs, users } from '@dinamyt/membresias-db';
+import { orgs, users, type Arte } from '@dinamyt/membresias-db';
 import {
   orgDelRequest,
   requireAuth,
   requireRole,
   requireSuperAdmin,
 } from '../plugins/auth';
+import { fijarArtes } from '../lib/artes';
 import { hashPassword, validarPassword } from '../lib/auth/passwords';
 import { deEsteClub } from '../lib/filtros';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../lib/ecosistema';
 import { todayStr } from '../lib/billing';
 import { leerPagina, patron } from '../lib/paginacion';
+import { PLANTILLAS } from '../lib/plantillas';
 
 /**
  * Panel del SUPERADMIN: qué clubes existen y qué maestros tienen acceso.
@@ -102,6 +104,47 @@ export async function orgsRoutes(app: FastifyInstance) {
     return { id: upd.id, name: upd.name, logoUrl: direccionLogo(upd) };
   });
 
+  // ── Las artes de un club que no tiene portal ──────────────────────────────
+  //
+  // Con portal se eligen allí y aquí llegan con sus avisos (`routes/sync.ts`).
+  // Sin él se eligen entre las plantillas, y en cada una con cinturones o sin
+  // ellos: escribir una lista propia es cosa del portal.
+  app.get('/artes', { preHandler: requireRole(['owner']) }, async () => PLANTILLAS);
+
+  app.put('/mi-club/artes', { preHandler: requireRole(['owner']) }, async (req, reply) => {
+    const orgId = orgDelRequest(req);
+    if (!orgId) return reply.code(400).send({ error: 'Sin club seleccionado.' });
+
+    const [club] = await req.db
+      .select({ ecoOrgId: orgs.ecoOrgId, arts: orgs.arts })
+      .from(orgs)
+      .where(eq(orgs.id, orgId))
+      .limit(1);
+    if (!club) return reply.code(404).send({ error: 'Club no encontrado.' });
+    if (enElEcosistema(club.ecoOrgId)) {
+      return reply
+        .code(403)
+        .send({ error: mensajeSoloEnElPortal('Las artes de un club de DINAMYT') });
+    }
+
+    const { arts } = (req.body ?? {}) as { arts?: { slug: string; belts?: boolean }[] };
+    const pedidas = new Map(
+      Array.isArray(arts) ? arts.map((a) => [a?.slug, a?.belts !== false]) : [],
+    );
+    const artes: Arte[] = PLANTILLAS.filter((p) => pedidas.has(p.slug)).map((p) => ({
+      ...p,
+      // Si ya la enseñaba, se queda con la lista que tuviera.
+      grades: pedidas.get(p.slug)
+        ? (club.arts.find((a) => a.slug === p.slug)?.grades ?? p.grades)
+        : null,
+    }));
+    if (!artes.length) {
+      return reply.code(422).send({ error: 'Elige al menos un arte marcial.' });
+    }
+    await fijarArtes(req.db, orgId, artes);
+    return { arts: artes };
+  });
+
   // ── GET /orgs/:id/logo — el escudo, en binario y cacheado ─────────────────
   //
   // Lo ve cualquiera del club: sale en el panel del alumno y en su carnet, y lo
@@ -153,7 +196,12 @@ export async function orgsRoutes(app: FastifyInstance) {
     // con un `filter`. El dato que sí hacía falta traer es
     // `planBloqueadoDesde`, que ya viene en el `select()` de arriba y es lo que
     // distingue un club en pausa por su plan de uno apagado a mano.
-    return clubes.map((c) => ({ ...c, usuariosActivos: porClub.get(c.id) ?? 0 }));
+    //
+    // Las artes no van: con sus grados son varios KB por club y aquí nadie las lee.
+    return clubes.map(({ arts: _, ...c }) => ({
+      ...c,
+      usuariosActivos: porClub.get(c.id) ?? 0,
+    }));
   });
 
   // ── POST /orgs — crear un club ────────────────────────────────────────────

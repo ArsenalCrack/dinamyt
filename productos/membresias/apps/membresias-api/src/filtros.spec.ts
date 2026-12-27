@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { memberships, users, type Db } from '@dinamyt/membresias-db';
-import { crearEscenario, PASSWORD } from './testing/escenario';
+import { crearEscenario, gradoDe, PASSWORD, ponerCinturon } from './testing/escenario';
 import { hashPassword } from './lib/auth/passwords';
 import { todayStr } from './lib/billing';
 
@@ -27,7 +27,7 @@ describe('membresias-api — filtros y orden de los listados', () => {
   }
 
   const grado = (db: Db, id: string, belt: string) =>
-    db.update(users).set({ belt }).where(eq(users.id, id));
+    ponerCinturon(db, id, 'hapkido', belt);
 
   const cobertura = (
     db: Db,
@@ -46,9 +46,9 @@ describe('membresias-api — filtros y orden de los listados', () => {
         passwordHash: await hashPassword(PASSWORD),
         role: 'student' as const,
         orgId,
-        belt,
       })
       .returning();
+    if (belt) await grado(db, u.id, belt);
     return u.id;
   }
 
@@ -91,7 +91,7 @@ describe('membresias-api — filtros y orden de los listados', () => {
 
     const res = await e.app.inject({
       method: 'GET',
-      url: '/users?belt=Negro&limit=2',
+      url: `/users?grade=${gradoDe('hapkido', 'Negro')}&limit=2`,
       headers: e.auth(e.ids.owner),
     });
     expect(res.json().items).toHaveLength(2);
@@ -101,14 +101,14 @@ describe('membresias-api — filtros y orden de los listados', () => {
     await e.app.close();
   });
 
-  it('un cinturón que no está en el catálogo no filtra nada', async () => {
+  it('un cinturón que no está en la lista del club no filtra nada', async () => {
     const e = await crearEscenario();
     // Escribir la dirección a mano no puede vaciar la lista: un club sin
     // alumnos y un filtro imposible se ven igual en pantalla, y el maestro no
     // tiene forma de distinguirlos.
     const res = await e.app.inject({
       method: 'GET',
-      url: '/users?belt=Fucsia',
+      url: `/users?grade=${gradoDe('judo', '1.º kyu')}&art=judo`,
       headers: e.auth(e.ids.owner),
     });
     expect(res.json().total).toBe(3); // auxiliar + los dos alumnos
