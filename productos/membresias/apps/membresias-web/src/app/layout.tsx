@@ -117,6 +117,13 @@ export default function RootLayout({
                     sola en /login y /kiosco. */}
                 <NavBar />
                 {children}
+                {/* «¿Te avisamos?», una sola vez por navegador. Va en el layout
+                    —y no en una pantalla— porque tiene que salir se entre por
+                    donde se entre; él mismo decide cuándo callarse (en /login,
+                    en el kiosco, al maestro y a quien ya lo tenga activado). Y
+                    va dentro de los dos porteros: con la aplicación cerrada no
+                    hay avisos que ofrecer. */}
+                <PedirAvisos />
               </PorteroPlan>
             </PorteroMantenimiento>
             {/* Al pie de TODA la app, incluido el panel del alumno. */}
@@ -126,11 +133,6 @@ export default function RootLayout({
                 puede recortarlo. */}
             <Toaster />
             <RegistrarServiceWorker />
-            {/* «¿Te avisamos?», una sola vez por navegador. Va en el layout —y
-                no en una pantalla— porque tiene que salir se entre por donde se
-                entre; él mismo decide cuándo callarse (en /login, en el kiosco,
-                al maestro y a quien ya lo tenga activado). */}
-            <PedirAvisos />
           </AuthProvider>
         </I18nProvider>
       </body>

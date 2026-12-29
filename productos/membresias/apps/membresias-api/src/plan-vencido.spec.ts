@@ -127,6 +127,26 @@ describe('membresias-api — el plan vencido cierra el club', () => {
     await e.app.close();
   });
 
+  it('dice de qué club es y con qué rol lo lee quien llama', async () => {
+    // La web no puede saberlo: este 402 es también la respuesta de `/auth/me`,
+    // así que al recargar se queda sin perfil. Y hace falta, porque renovar le
+    // toca al maestro: a él se le dice cómo, y a los demás, quién.
+    const e = await crearEscenario();
+    await enlazarClub(e);
+    await avisarPlan(e, false);
+    const [club] = await e.db.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, e.orgId));
+
+    for (const [id, rol] of [
+      [e.ids.owner, 'owner'],
+      [e.ids.staff, 'staff'],
+      [e.ids.alumno, 'student'],
+    ]) {
+      const r = await trabajar(e, id);
+      expect(r.json()).toMatchObject({ planVencido: true, rol, club: club.name });
+    }
+    await e.app.close();
+  });
+
   it('402 y no 403: es «hay que pagar», no «no te dejan»', async () => {
     // Son pantallas distintas y desenlaces distintos: del 403 no se sale sola
     // la persona, de esto sí, pagando.
