@@ -313,7 +313,9 @@ El catálogo de artes y listas de cinturones (fase 1) y Membresías, con un
 cinturón por arte (fase 2), ya están en producción: `OPERAR.md` §4.26 y §4.27.
 Faltan:
 
-- **Fase 3, Campeonatos**: el campeonato elige arte, reglamento y modalidades.
+- **Fase 3, Campeonatos**: cada campeonato elige su reglamento, uno solo, y las
+  artes que acepta. El de hapkido ya es un archivo aparte (`OPERAR.md`
+  §4.13-bis); faltan poder elegirlo y los reglamentos de las demás artes.
 - **La limpieza de la fase 2**, una versión después: en Membresías, quitar lo que
   quedó por si había que volver atrás. Qué, en el plan.
 - **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
@@ -645,6 +647,11 @@ operar un club entero gratis.
 | **Ensayar la restauración de los archivos** del respaldo (`archivos-AAAA-MM-DD.tar.gz`: las fotos) | La base se restauró entera el 26 dic (MONTAR-VPS fase 5); de los archivos solo se sabe que el paquete se abre | MONTAR-VPS §5 y §10.1 |
 | **Lo que el maestro escribe al inscribir en Membresías no llega entero al portal** | El alta lleva nombre, correo, teléfono y cinturones; el nacimiento, el tipo de sangre y el contacto de emergencia se quedan en Membresías, y la ficha del portal nace sin ellos. Visto el 26 dic | `membresias-api/src/routes/users.ts` y `POST /sync/alta` |
 | **El primer clic en un desplegable a veces lo cierra** | Si el campo de antes tiene un texto más largo que su casilla (un correo), al perder el foco se desplaza, y el desplegable lo toma por un desplazamiento de la página. Hay que pulsar dos veces. Visto el 26 dic en Membresías; el portal usa el mismo componente, sin comprobar | `SelectMenu.tsx`, en las dos webs |
+| **El reloj del combate corre al doble si se pausa y se reanuda en menos de un segundo** | El hilo de antes despierta, ve el reloj otra vez en marcha y sigue: quedan dos descontando (y tres, con otra pausa). Comprobado el 27 dic: en 4 segundos bajan 8. Se arregla dándole a cada reloj su número de turno | `dinamyt-combat`: `sockets/combate_ns.py`, `_iniciar_crono` y `_detener_crono` |
+| **El servidor le acepta a un juez de esquina cosas de la mesa** | Los segundos del reloj, los nombres de los competidores y los de los jueces (`crono_seg`, `nombres`, `set_nombre_juez`) no están entre las acciones que piden Juez Central. Visto el 27 dic | `dinamyt-combat`: `ACCIONES_SOLO_ARBITRO` |
+| **El acta y la pantalla redondean distinto** | Con cuatro jueces, un 2,25 se ve 2,3 en la pantalla y se guarda 2,2. No cambia quién gana. Visto el 27 dic | `dinamyt-combat`: `calcular_marcador` y `marcadorDisplay` (`useCombate.ts`) |
+| **Sin conexión, el Juez Central no puede apuntar notas de figuras** | Al elegir «Figuras» en la barra roja le sale «ARBITRO no participa en esta categoría» en vez de la libreta, que es lo que promete el código. En combate sí le sale. Comprobado el 29 dic | `dinamyt-combat`: `FigurasJuez`, en `tatami/[id]/page.tsx` |
+| **En modo claro, los avisos breves del tatami no se leen** | La tarjeta es siempre oscura y la letra sigue al tema: negro sobre negro en «TIEMPO AGOTADO», «NOMBRES REQUERIDOS» o el punto que espera aprobación. Visto el 29 dic | `dinamyt-combat`: `FlashNotif`, en `components/AlertSystem.tsx` |
 | Las seis columnas de **día** a tipo `date` | `birth_date` (×2) y los `starts_at`/`ends_at` de las suscripciones siguen como `timestamp` a medianoche. No corre prisa; va con su cambio en `common/ciclo.ts` | `OPERAR.md` §5.1-bis |
 | El **selector de apps** dentro de cada app | Hoy se salta de una app a otra pasando por el portal. Necesita saber qué abre cada quien (§4.2) | Las cuatro webs |
 | Las **cuentas viejas de Campeonatos con contraseña propia** | Siguen entrando por el login local aunque su club deje de pagar (D10). Y los dos extras de entonces: avisar al arrancar cuántas cuentas conservan contraseña usable, y en internet dejar el formulario de contraseña debajo de un enlace discreto («entrar sin DINAMYT») | `dinamyt-combat` |

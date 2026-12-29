@@ -190,6 +190,27 @@ El tercero hace lo mismo con el reloj de las sesiones, y **pone la base en la
 zona del VPS a propósito**: es lo único que destapa el desfase de §5.1-bis, que
 en local no se ve porque PGlite arranca en UTC.
 
+**Campeonatos** vive en su repositorio y nadie lo prueba en GitHub: se corre
+aquí, desde su carpeta `backend/`.
+
+```bash
+python -m pytest -q
+```
+
+Dos pruebas guardan cómo tiene que quedar un campeonato de hapkido, letra por
+letra: `test_acta_hapkido.py` (los resultados) y `test_impresos_hapkido.py` (el
+Excel y el PDF). Si fallan, los campeonatos de hapkido ya no dan lo mismo que
+antes. **Solo si el cambio es a propósito** se vuelven a grabar, y se lee la
+diferencia antes de guardarla:
+
+```bash
+python tests/test_acta_hapkido.py --grabar
+```
+
+```bash
+python tests/test_impresos_hapkido.py --grabar
+```
+
 ## 2.2 En el servidor, todos los días
 
 | Para qué | Comando |
@@ -1851,6 +1872,38 @@ las dos, firmar con la nueva, retirar la vieja—, que sin `kid` era imposible.
 > ⚠️ **Al desplegar el ecosistema, los pases viejos siguen valiendo** (no llevan
 > `kid` y Campeonatos usa entonces la llave única), pero **si algún día el JWKS
 > publica dos llaves sin `kid`, Campeonatos se niega**: ahí no se adivina.
+
+## 4.13-bis El reglamento con el que se compite
+
+Lo que es del deporte —jueces, tiempos, rondas, puntos, faltas y sus topes,
+criterios de figuras, cinturones y grupos, categorías de partida, cómo se llama
+cada cosa en español y en inglés y qué organismo encabeza los impresos— **no está
+en el código de Campeonatos: está en un archivo por reglamento**, solo con datos.
+
+| Dónde | Para qué |
+|---|---|
+| `backend/app/reglamentos/<id>.json` | El que aplica el servidor |
+| `frontend/src/reglamentos/<id>.json` | Copia idéntica, para pintar las pantallas: el tatami y el panel de contingencia tienen que funcionar sin servidor |
+
+- **Un campeonato se rige por un solo reglamento.** El combate en marcha lleva su
+  id, y con él viajan las pantallas y la copia en disco. Lo que no lleva id —lo de
+  antes de que hubiera archivos de reglamento— es `hapkido-gha`. Un id que no
+  existe falla: no se cambia por hapkido en silencio.
+- **Un reglamento con el que ya se compitió no se edita.** Una edición nueva es
+  otro archivo, con otro id, y los campeonatos empezados siguen con el suyo.
+- **Cómo se juega es código** (`app/engine`), y lee del reglamento los números y
+  los nombres. Lo que cambia de forma —ganar por rondas, un punto por mayoría de
+  jueces, los votos de kata— no es un dato: es otro motor.
+- **El texto en español es además lo que queda escrito en el historial.** Cambiar
+  una palabra cambia las actas nuevas, no solo el botón.
+- Lo que no es del deporte se queda en el código: 300 apuntes, 50 competidores,
+  10 puntos por toque y cuatro jueces de esquina.
+
+**Para añadir uno:** el archivo en las dos carpetas y su línea en
+`frontend/src/reglamentos/index.ts` (el servidor los encuentra solo).
+`test_reglamentos.py` falla si las dos copias no son iguales o si algo no cuadra
+dentro del archivo, y juega un campeonato con un reglamento inventado: si alguien
+vuelve a escribir un número de hapkido en el código, sale ahí.
 
 ---
 

@@ -278,5 +278,5 @@ de GHA; no se presupone que compartan cinturones, categorías o puntuación.
   esa implementación ni sus pruebas.
 - Resolver la edición base WAKO señalada arriba y revisar ampliaciones de
   grados que todavía no están cubiertas por las plantillas elegidas.
-- Concretar modalidades del primer evento, uso de petos o jueces manuales,
-  y si un evento agrupa varias artes (preguntas de la fase 3 del plan).
+- Concretar modalidades del primer evento y uso de petos o jueces manuales
+  (preguntas P8 y P9 del plan).
