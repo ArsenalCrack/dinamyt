@@ -1671,6 +1671,147 @@ td.mono, .tabular { font-variant-numeric: tabular-nums; }
   color: var(--gold);
 }
 
+/* ════════════════════════════════════════════════════════════════════════
+   EL CLUB EN PAUSA (components/PorteroPlan.tsx)
+
+   El armazón de la portada del portal: barra, titular con su marcador al lado,
+   franja de cinturones y pie. En el teléfono va en una columna, en el orden en
+   que se lee: qué pasa, qué sigue guardado, qué hacer.
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* Mientras está la pausa, el `body` reparte el alto: la franja y el pie quedan
+   abajo del todo y no sobra scroll. Al pie hay que darle el ancho a mano,
+   porque un hijo de un flex con márgenes `auto` se encoge a su contenido. */
+body:has(> .portero) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(> .portero) > .pie {
+  width: 100%;
+  margin-top: 0;
+  border-top: 0;
+}
+
+/* «Salir» va en contorno en los dos temas (DESIGN.md): relleno, era lo que más
+   se veía de la pantalla. La hoja compartida ya lo pinta así; la copia de esta
+   app todavía lo rellena en claro. Con fondo blanco, y no transparente, porque
+   el rojo da 5:1 sobre blanco y 4,4:1 sobre el gris de la barra. */
+html[data-theme='light'] .navbar-derecha > .btn-danger:not(:hover) {
+  background: var(--bg-card);
+  color: var(--danger);
+}
+
+.portero {
+  flex: 1 0 auto;
+  display: grid;
+  align-content: center;
+  padding: 2rem 1rem;
+}
+.portero-cuerpo {
+  display: grid;
+  gap: 1.75rem;
+  width: 100%;
+  max-width: 1148px; /* 1180 menos los márgenes: al ras de la barra */
+  margin-inline: auto;
+}
+.portero-titulo {
+  margin: 0.75rem 0 1rem;
+  font-size: clamp(1.75rem, 1.1rem + 3.4vw, 3.25rem);
+  text-wrap: balance;
+}
+.portero-texto > p:not(.eyebrow) {
+  max-width: 34rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.portero-texto > p:not(.eyebrow) + p { margin-top: 0.6rem; }
+.portero-correo { color: var(--gold); white-space: nowrap; }
+.portero-correo:hover { text-decoration: underline; }
+
+.portero-marcador {
+  max-width: 34rem; /* en una columna, el ancho del texto */
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--border-strong);
+}
+.portero-marcador-cabeza {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.1rem;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+}
+.portero-reloj {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--gold);
+}
+/* La rejilla es del `<dl>` y las filas la heredan: así los tres «guardado»
+   empiezan en la misma columna aunque midan distinto. */
+.portero-marcador dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+}
+.portero-marcador-fila {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  column-gap: 1rem;
+  padding: 0.95rem 1.1rem;
+}
+.portero-marcador-fila + .portero-marcador-fila { border-top: 1px solid var(--border); }
+.portero-marcador-fila dt { font-weight: 600; }
+.portero-marcador-fila dd {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.875rem;
+  color: var(--ok);
+}
+
+.portero-botones { display: grid; gap: 0.6rem; }
+.portero-botones .btn { padding: 0.7rem 1.25rem; font-size: 0.95rem; }
+.portero-botones .btn[aria-disabled='true'] { opacity: 0.5; cursor: progress; }
+/* Con el alto reservado, para que la página no salte al llegar la respuesta. La
+   caja es la de los avisos de la casa (`.toast`). */
+.portero-respuesta { min-height: 2.75rem; margin-top: 0.75rem; }
+.portero-respuesta p {
+  width: fit-content;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid var(--gold-dim);
+  border-radius: 0.6rem;
+  background: var(--bg-card);
+  font-size: 0.875rem;
+}
+.portero-respuesta p[data-tipo='error'] { border-color: var(--danger); }
+
+@media (min-width: 560px) {
+  .portero-botones { display: flex; flex-wrap: wrap; }
+}
+@media (min-width: 900px) {
+  .portero-cuerpo {
+    grid-template: 'texto marcador' auto 'acciones marcador' 1fr / minmax(0, 7fr) minmax(0, 5fr);
+    column-gap: 3rem;
+  }
+  .portero-texto { grid-area: texto; }
+  /* El margen descuenta el hueco de la respuesta: se centra con el texto y los
+     botones, que es lo que se ve. */
+  .portero-marcador {
+    grid-area: marcador;
+    align-self: center;
+    max-width: none;
+    margin-bottom: 3.5rem;
+  }
+  .portero-acciones { grid-area: acciones; }
+}
+
 /* ── Impresión ───────────────────────────────────────────────────────────
    El carnet YA NO se imprime desde aquí: tiene su propio documento, a tamaño
    de tarjeta, dentro de un iframe (ver `lib/carnet.ts`). Lo que queda es lo

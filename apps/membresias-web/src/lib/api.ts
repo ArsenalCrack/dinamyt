@@ -48,7 +48,7 @@ const USER_KEY = 'membresias_user';
  * DINAMYT seguía viva, y el siguiente «entrar con DINAMYT» metía a la persona
  * dentro sin enseñarle una sola pantalla: salir y aparecer dentro otra vez.
  * Solo a la SEGUNDA se salía del todo, porque esa reentrada sí había dejado la
- * marca puesta. Ver `NavBar.salir`.
+ * marca puesta. Ver `BotonSalir`.
  *
  * La clave se sigue borrando para no dejar basura en navegadores que ya la
  * tienen.
@@ -227,18 +227,13 @@ export const EVENTO_MANTENIMIENTO = 'membresias:mantenimiento';
  */
 export const EVENTO_PLAN_VENCIDO = 'membresias:plan-vencido';
 
-/** Lo que viaja en ese evento: desde cuándo está en pausa, si se sabe. */
+/** Lo que viaja en ese evento. `null` = el servidor no lo dijo. */
 export interface AvisoPlanVencido {
-  /**
-   * Lo que dijo el servidor, o `null` si no dijo nada.
-   *
-   * `null` y no un texto por defecto a proposito: esto es una libreria, no un
-   * componente, asi que no tiene `t()` y su texto salia SIEMPRE en espaniol —
-   * tambien con la pantalla en ingles. La frase de reserva la pone
-   * `PorteroPlan`, que si esta dentro del proveedor de idioma.
-   */
-  mensaje: string | null;
+  /** Desde cuándo está en pausa. Es un instante, no una fecha civil. */
   desde: string | null;
+  club: string | null;
+  /** El de quien lo lee: renovar le toca solo al maestro. */
+  rol: Rol | null;
 }
 
 /**
@@ -298,12 +293,13 @@ api.interceptors.response.use(
       (error.response?.data as { planVencido?: boolean } | undefined)?.planVencido &&
       typeof window !== 'undefined'
     ) {
-      const datos = error.response.data as { error?: string; desde?: string | null };
+      const datos = error.response.data as Partial<AvisoPlanVencido>;
       window.dispatchEvent(
         new CustomEvent<AvisoPlanVencido>(EVENTO_PLAN_VENCIDO, {
           detail: {
-            mensaje: datos.error ?? null,
             desde: datos.desde ?? null,
+            club: datos.club ?? null,
+            rol: datos.rol ?? null,
           },
         }),
       );
@@ -406,6 +402,23 @@ export async function obtenerMe(): Promise<{ user: Usuario; club: Club | null }>
   const { data } = await api.get<{ user: Usuario; club: Club | null }>('/auth/me');
   guardarUsuario(data.user);
   return data;
+}
+
+/**
+ * ¿Ya se puede volver a entrar? Lo pregunta el botón de la pantalla de pausa.
+ *
+ * `seguir` es cualquier respuesta que ya no sea «en pausa»: la sesión sirve, o
+ * caducó mientras tanto y toca entrar otra vez. Las dos se arreglan recargando.
+ */
+export async function comprobarPlan(): Promise<'seguir' | 'en-pausa' | 'sin-respuesta'> {
+  try {
+    await obtenerMe();
+    return 'seguir';
+  } catch (err) {
+    const estado = axios.isAxiosError(err) ? err.response?.status : undefined;
+    if (estado === 402) return 'en-pausa';
+    return estado === undefined || estado >= 500 ? 'sin-respuesta' : 'seguir';
+  }
 }
 
 /**

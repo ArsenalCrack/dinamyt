@@ -93,7 +93,11 @@ export const SEPARADOR_DECIMAL =
  * cuarta copia —la del carnet— era justo la que usaba UTC.
  */
 export function hoyISO(): string {
-  const d = new Date();
+  return diaISO(new Date());
+}
+
+/** El día en que cayó un instante, también en hora LOCAL: `fmtFecha` lo pinta. */
+export function diaISO(d: Date): string {
   const mes = String(d.getMonth() + 1).padStart(2, '0');
   const dia = String(d.getDate()).padStart(2, '0');
   return `${d.getFullYear()}-${mes}-${dia}`;
@@ -111,6 +115,26 @@ export function fmtFecha(iso: string | null | undefined, idioma: Idioma): string
     month: 'short',
     year: 'numeric',
   });
+}
+
+/**
+ * Cuánto hace de un instante, en días de calendario: «19 días», «1 día», «hoy».
+ *
+ * Se restan los DÍAS y no las horas: lo que pasó anoche a las diez es «1 día»
+ * esta mañana, aunque no hayan pasado veinticuatro.
+ */
+export function fmtDiasDesde(instante: string, idioma: Idioma): string {
+  const dia = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const dias = Math.max(0, (dia(new Date()) - dia(new Date(instante))) / 86_400_000);
+  const locale = idioma === 'en' ? 'en-GB' : 'es-CO';
+  if (dias === 0) {
+    return new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'day');
+  }
+  return new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'day',
+    unitDisplay: 'long',
+  }).format(dias);
 }
 
 /** Fecha y hora de un timestamp completo. */

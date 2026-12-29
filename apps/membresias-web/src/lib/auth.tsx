@@ -44,7 +44,7 @@ interface AuthCtx {
   loginConCodigo: (token: string) => Promise<Usuario>;
   /** Entrar con el token que devuelve el portal DINAMYT (SSO por redirección). */
   loginConSso: (token: string) => Promise<Usuario>;
-  /** Cierra la sesión y cuenta qué pasó. Ver `Salida` y `NavBar.salir`. */
+  /** Cierra la sesión y cuenta qué pasó. Ver `Salida` y `BotonSalir`. */
   logout: () => Promise<Salida>;
   /** Refresca el usuario tras editar el propio perfil. */
   refrescar: () => Promise<void>;

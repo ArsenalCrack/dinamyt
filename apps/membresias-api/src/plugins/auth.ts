@@ -46,6 +46,8 @@ interface UsuarioVigente {
    * `null`. Ver `orgs.plan_bloqueado_desde` y la migración `0019`.
    */
   planBloqueadoDesde: Date | null;
+  /** El nombre del club, para la pantalla de pausa. */
+  clubNombre: string | null;
 }
 
 /** Un `sub` con forma de UUID; cualquier otra cosa no se le pasa a Postgres. */
@@ -71,7 +73,7 @@ async function usuarioVigente(
 
   // Cruza clubes por necesidad: este paso ES el que averigua a cuál pertenece
   // quien llama, así que todavía no hay contexto con el que filtrar.
-  const { fila, orgActiva, planBloqueadoDesde } = await sinFiltroDeClub(db, async (tx) => {
+  const { fila, orgActiva, planBloqueadoDesde, clubNombre } = await sinFiltroDeClub(db, async (tx) => {
     const buscar = (condicion: SQL | undefined) =>
       tx.select().from(users).where(condicion).limit(1);
 
@@ -79,25 +81,31 @@ async function usuarioVigente(
     if (!fila && correo) [fila] = await buscar(eq(users.email, correo));
 
     if (!fila || !fila.isActive) {
-      return { fila: null, orgActiva: true, planBloqueadoDesde: null };
+      return { fila: null, orgActiva: true, planBloqueadoDesde: null, clubNombre: null };
     }
 
     let orgActiva = true;
     let planBloqueadoDesde: Date | null = null;
+    let clubNombre: string | null = null;
     if (fila.orgId) {
       // Las dos cosas del club en la MISMA consulta que ya se hacía: son dos
       // cerrojos distintos —«el superadmin lo apagó» y «su plan venció»— y
       // preguntar por ellos por separado sería un viaje de más en cada
       // petición autenticada de la aplicación.
       const [club] = await tx
-        .select({ isActive: orgs.isActive, planBloqueadoDesde: orgs.planBloqueadoDesde })
+        .select({
+          isActive: orgs.isActive,
+          planBloqueadoDesde: orgs.planBloqueadoDesde,
+          name: orgs.name,
+        })
         .from(orgs)
         .where(eq(orgs.id, fila.orgId))
         .limit(1);
       orgActiva = Boolean(club?.isActive);
       planBloqueadoDesde = club?.planBloqueadoDesde ?? null;
+      clubNombre = club?.name ?? null;
     }
-    return { fila, orgActiva, planBloqueadoDesde };
+    return { fila, orgActiva, planBloqueadoDesde, clubNombre };
   });
 
   if (!fila) return null;
@@ -113,6 +121,7 @@ async function usuarioVigente(
     },
     orgActiva,
     planBloqueadoDesde,
+    clubNombre,
   };
 }
 
@@ -179,6 +188,12 @@ export function requireAuth() {
         // «se me pasó ayer» y «esto lleva tres semanas y nadie me avisó».
         planVencido: true,
         desde: vigente.planBloqueadoDesde.toISOString(),
+        // Quién lo lee y de qué club es. La web no puede saberlo: este 402 es
+        // también la respuesta de `/auth/me`, así que al recargar se queda sin
+        // perfil. Y hace falta, porque renovar le toca al maestro: a él se le
+        // dice cómo, y a los demás, quién.
+        rol: vigente.payload.role_membresias,
+        club: vigente.clubNombre,
       });
     }
 

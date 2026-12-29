@@ -43,7 +43,7 @@ export const AUTOR = 'Amir Sarmiento';
  * valor por defecto, así que un club sin la variable puesta sigue enseñando
  * una dirección que existe.
  */
-const CORREO_SOPORTE =
+export const CORREO_SOPORTE =
   process.env.NEXT_PUBLIC_SUPPORT_CONTACT_EMAIL || 'soporte@dinamyt.org';
 
 /** El portal, si esta instalación vive dentro de DINAMYT. */

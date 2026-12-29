@@ -1,11 +1,19 @@
 'use client';
 
+/* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from 'react';
-import { EVENTO_PLAN_VENCIDO, type AvisoPlanVencido } from '@/lib/api';
-import { useI18n } from '@/lib/i18n';
+import { comprobarPlan, EVENTO_PLAN_VENCIDO, type AvisoPlanVencido } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { diaISO, fmtDiasDesde, fmtFecha } from '@/lib/formato';
+import { useI18n, type ClaveTexto } from '@/lib/i18n';
+import { BotonSalir } from './BotonSalir';
+import { CORREO_SOPORTE } from './PieLegal';
+
+const PORTAL_URL = process.env.NEXT_PUBLIC_ECOSYSTEM_PORTAL_URL || '';
 
 /**
- * La pantalla que ve un club cuyo plan no está al día.
+ * Cambia la aplicación por la pantalla de pausa cuando el plan del club no está
+ * al día.
  *
  * ── Por qué existe, y por qué no es el aviso rojo de siempre ──
  *
@@ -26,17 +34,10 @@ import { useI18n } from '@/lib/i18n';
  * El mantenimiento pregunta cada pocos segundos porque termina solo y el kiosco
  * suele estar sin nadie al lado. Esto no termina solo: termina cuando alguien
  * paga, en otra aplicación y en otro rato. Sondear sería una petición cada seis
- * segundos, indefinidamente, para un club que no está usando el servicio. El
- * botón de «Ya renovamos» recarga, que es lo que hace falta y cuando hace
- * falta.
- *
- * ── Lo que dice, y por qué en ese orden ──
- *
- * Primero que **no se ha perdido nada**. Quien lee esto tiene alumnos delante y
- * su primera pregunta no es cuánto debe: es si se fueron los pagos del mes.
+ * segundos, indefinidamente, para un club que no está usando el servicio. Lo
+ * pregunta el botón, que es cuando hace falta.
  */
 export function PorteroPlan({ children }: { children: React.ReactNode }) {
-  const { t } = useI18n();
   const [aviso, setAviso] = useState<AvisoPlanVencido | null>(null);
 
   useEffect(() => {
@@ -48,50 +49,184 @@ export function PorteroPlan({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener(EVENTO_PLAN_VENCIDO, alLlegar);
   }, []);
 
-  if (!aviso) return <>{children}</>;
+  return aviso ? <PantallaPausa aviso={aviso} /> : <>{children}</>;
+}
 
-  // La fecha en el idioma del navegador, como el resto de la aplicación.
-  const desde = aviso.desde
-    ? new Date(aviso.desde).toLocaleDateString(undefined, {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      })
-    : null;
+/** Lo que el club tiene guardado, que es lo primero que pregunta quien lee esto. */
+const GUARDADO: { dato: ClaveTexto; estado: ClaveTexto }[] = [
+  { dato: 'ficha.pagos', estado: 'portero.guardados' },
+  { dato: 'menu.asistencia', estado: 'portero.guardada' },
+  { dato: 'portero.fichas', estado: 'portero.guardadas' },
+];
+
+/**
+ * La pantalla: el armazón de la portada de DINAMYT (la barra, el titular con su
+ * marcador al lado, la franja de cinturones y el pie), con el reloj parado en
+ * el día de la pausa.
+ *
+ * ── Lo que dice, y por qué en ese orden ──
+ *
+ * Primero que **no se ha perdido nada**. Quien lee esto tiene alumnos delante y
+ * su primera pregunta no es cuánto debe: es si se fueron los pagos del mes.
+ * Después, qué hacer, que no es lo mismo para todos: el maestro escribe para
+ * renovar y a los demás se les dice que eso le toca a él. Mandar a escribir a
+ * cada alumno del club llenaría el buzón de gente que no puede pagar el plan.
+ */
+function PantallaPausa({ aviso }: { aviso: AvisoPlanVencido }) {
+  const { t, idioma } = useI18n();
+  const { user, club } = useAuth();
+  const [prueba, setPrueba] = useState<
+    'quieta' | 'comprobando' | 'en-pausa' | 'sin-respuesta'
+  >('quieta');
+
+  const nombreClub = aviso.club ?? club?.name ?? null;
+  const esMaestro = (aviso.rol ?? user?.role) === 'owner';
+  const [antesDelCorreo, trasElCorreo] = t('portero.escribe').split('{correo}');
+  const asunto = nombreClub
+    ? t('portero.asunto').replace('{club}', nombreClub)
+    : t('portero.asuntoSinClub');
+
+  async function comprobar() {
+    if (prueba === 'comprobando') return;
+    setPrueba('comprobando');
+    const respuesta = await comprobarPlan();
+    // Se recarga entera y no se quita la pantalla sin más: la sesión se
+    // presentó con el club en pausa, así que aquí dentro no hay perfil.
+    if (respuesta === 'seguir') window.location.reload();
+    else setPrueba(respuesta);
+  }
+
+  const marca = (
+    <>
+      <img src="/logo.png" alt="" width={30} height={30} />
+      <span className="marca">
+        DINAMYT<span className="marca-app">{t('app.nombre')}</span>
+      </span>
+    </>
+  );
 
   return (
-    <div
-      role="alert"
-      style={{
-        minHeight: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '1.5rem',
-      }}
+    <>
+      <header className="navbar">
+        <div className="navbar-inner">
+          {/* La marca lleva al portal, como en el login: Membresías está
+              cerrada, pero la cuenta de DINAMYT no. */}
+          {PORTAL_URL ? (
+            <a href={PORTAL_URL} className="navbar-marca" title={t('login.volverAlPortal')}>
+              {marca}
+            </a>
+          ) : (
+            <span className="navbar-marca">{marca}</span>
+          )}
+          <div className="navbar-derecha">
+            <BotonSalir />
+          </div>
+        </div>
+      </header>
+
+      <main className="portero">
+        <div className="portero-cuerpo">
+          <div className="portero-texto" role="alert">
+            <p className="eyebrow">{nombreClub ?? t('portero.plan')}</p>
+            <h1 className="display portero-titulo">
+              {t('portero.titulo')}{' '}
+              <span className="acento">{t('portero.tituloAcento')}</span>
+            </h1>
+            <p>{t('portero.texto')}</p>
+            <p>
+              {esMaestro ? (
+                <>
+                  {antesDelCorreo}
+                  <a href={`mailto:${CORREO_SOPORTE}`} className="portero-correo">
+                    {CORREO_SOPORTE}
+                  </a>
+                  {trasElCorreo}
+                </>
+              ) : (
+                t('portero.loRenueva')
+              )}
+            </p>
+          </div>
+
+          <div className="card portero-marcador">
+            {aviso.desde && (
+              <div className="portero-marcador-cabeza">
+                <div>
+                  <p className="microetiqueta">{t('portero.desde')}</p>
+                  <p className="mono">{fmtFecha(diaISO(new Date(aviso.desde)), idioma)}</p>
+                </div>
+                <p className="mono portero-reloj">{fmtDiasDesde(aviso.desde, idioma)}</p>
+              </div>
+            )}
+            <dl>
+              {GUARDADO.map(({ dato, estado }) => (
+                <div key={dato} className="portero-marcador-fila">
+                  <dt>{t(dato)}</dt>
+                  <dd>
+                    <IconoHecho />
+                    {t(estado)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div className="portero-acciones">
+            <div className="portero-botones">
+              {esMaestro && (
+                <a
+                  className="btn btn-gold"
+                  href={`mailto:${CORREO_SOPORTE}?subject=${encodeURIComponent(asunto)}`}
+                >
+                  {t('portero.escribir')}
+                </a>
+              )}
+              {/* `aria-disabled` y no `disabled`: desactivado pierde el foco, y
+                  con el teclado habría que volver a buscarlo tras cada intento. */}
+              <button
+                type="button"
+                className={`btn ${esMaestro ? 'btn-outline' : 'btn-gold'}`}
+                onClick={() => void comprobar()}
+                aria-disabled={prueba === 'comprobando'}
+              >
+                {prueba === 'comprobando'
+                  ? t('mant.comprobando')
+                  : t(esMaestro ? 'portero.renovamos' : 'portero.comprobar')}
+              </button>
+            </div>
+            {/* La región está siempre, vacía o no: si naciera con el texto, el
+                lector de pantalla no lo leería. */}
+            <div role="status" className="portero-respuesta">
+              {prueba === 'en-pausa' && <p>{t('portero.sigue')}</p>}
+              {prueba === 'sin-respuesta' && (
+                <p data-tipo="error">{t('portero.sinRespuesta')}</p>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <div className="cinturon" aria-hidden="true" />
+    </>
+  );
+}
+
+function IconoHecho() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+      style={{ flexShrink: 0 }}
     >
-      <div style={{ maxWidth: '32rem', textAlign: 'center' }}>
-        <p style={{ fontSize: '2.5rem', lineHeight: 1, marginBottom: '0.75rem' }}>⏸️</p>
-        <h1 style={{ fontSize: '1.35rem', fontWeight: 700, marginBottom: '0.75rem' }}>
-          {t('portero.pausa')}
-        </h1>
-        <p style={{ marginBottom: '0.75rem' }}>{aviso.mensaje ?? t('portero.enPausaApi')}</p>
-        {desde && (
-          <p style={{ opacity: 0.7, fontSize: '0.9rem', marginBottom: '0.75rem' }}>
-            {t('portero.desde').replace('{fecha}', desde)}
-          </p>
-        )}
-        <p style={{ opacity: 0.7, fontSize: '0.9rem', marginBottom: '1.25rem' }}>
-          {t('portero.comoRenovar')}
-        </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          style={{ padding: '0.6rem 1.1rem', borderRadius: '0.5rem', cursor: 'pointer' }}
-        >
-          {t('portero.renovamos')}
-        </button>
-      </div>
-    </div>
+      <path d="m5 12.8 4.4 4.4L19 7.4" />
+    </svg>
   );
 }
