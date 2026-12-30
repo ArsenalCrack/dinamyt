@@ -23,8 +23,8 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 | Pieza | Estado |
 |---|---|
 | Portal + identidad | En la VPS con `dee4712` (27 dic): el catálogo de artes y cinturones, un cinturón por arte (migración 0026) y los avisos del plan vencido (`OPERAR.md` §4.5). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
-| Campeonatos | En la VPS con `8af4e64` (15 oct): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y los estilos compartidos al día |
-| Membresías | En la VPS con `5ec8baf` (27 dic): las artes del club, un cinturón por arte (migración 0023) y el reloj de avisos, que se salta los clubes en pausa |
+| Campeonatos | En la VPS con `ed14e83` (30 dic): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y la elección del reglamento y las artes al crear un campeonato (`OPERAR.md` §4.13-bis) |
+| Membresías | En la VPS con `84c696d` (29 dic): las artes del club, un cinturón por arte (migración 0023), el reloj de avisos, que se salta los clubes en pausa, y la pantalla del plan vencido |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
 | Fotos en disco | **Encendidas**: `MEDIA_PUBLIC_URL` y `MEDIA_DIR` puestos, 30 imágenes en `/srv/dinamyt-media`. Las sirve Node, no Caddy |
 | Respaldos diarios | **Funcionan desde el 13 oct**: `dinamyt-respaldo.timer` a las 03:00. El primero pesa 718 KB (53 tablas con datos, `pg_restore` lo lee) y lleva 30 archivos de 30. La copia fuera del servidor es **automática desde el 15 oct**: una tarea de Windows en tu PC, los domingos, que guarda 8 (`OPERAR.md` §2.5) |
@@ -313,9 +313,9 @@ El catálogo de artes y listas de cinturones (fase 1) y Membresías, con un
 cinturón por arte (fase 2), ya están en producción: `OPERAR.md` §4.26 y §4.27.
 Faltan:
 
-- **Fase 3, Campeonatos**: cada campeonato elige su reglamento, uno solo, y las
-  artes que acepta. El de hapkido ya es un archivo aparte (`OPERAR.md`
-  §4.13-bis); faltan poder elegirlo y los reglamentos de las demás artes.
+- **Fase 3, Campeonatos**: cada campeonato ya elige su reglamento, uno solo, y las
+  artes que acepta (`OPERAR.md` §4.13-bis). Faltan los reglamentos de las demás
+  artes, empezando por taekwondo.
 - **La limpieza de la fase 2**, una versión después: en Membresías, quitar lo que
   quedó por si había que volver atrás. Qué, en el plan.
 - **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
@@ -456,6 +456,12 @@ Lo que queda, **desde el 3 de octubre** (una semana después):
    ```bash
    for s in dinamyt-portal membresias-web campeonatos-web; do echo "== $s"; sudo journalctl -u $s --since "7 days ago" | grep '\[CSP\]' | sort | uniq -c | sort -rn | head; done
    ```
+
+   Mirado el 29 dic, con 14 días de registro. En las tres sale lo mismo: el
+   medidor de visitas que añade Cloudflare (`static.cloudflareinsights.com`). Y
+   en el portal, además, la imagen de portada al entrar por `www`
+   (`https://dinamyt.org/og.png`). **Falta que decidas** si ese medidor se queda
+   (se añade su origen en las tres) o se apaga en Cloudflare.
 
 2. Lo que salga es un origen que falta en su `next.config.ts` (se añade) o algo
    que no debería estar ahí (se investiga).
@@ -652,6 +658,7 @@ operar un club entero gratis.
 | **El acta y la pantalla redondean distinto** | Con cuatro jueces, un 2,25 se ve 2,3 en la pantalla y se guarda 2,2. No cambia quién gana. Visto el 27 dic | `dinamyt-combat`: `calcular_marcador` y `marcadorDisplay` (`useCombate.ts`) |
 | **Sin conexión, el Juez Central no puede apuntar notas de figuras** | Al elegir «Figuras» en la barra roja le sale «ARBITRO no participa en esta categoría» en vez de la libreta, que es lo que promete el código. En combate sí le sale. Comprobado el 29 dic | `dinamyt-combat`: `FigurasJuez`, en `tatami/[id]/page.tsx` |
 | **En modo claro, los avisos breves del tatami no se leen** | La tarjeta es siempre oscura y la letra sigue al tema: negro sobre negro en «TIEMPO AGOTADO», «NOMBRES REQUERIDOS» o el punto que espera aprobación. Visto el 29 dic | `dinamyt-combat`: `FlashNotif`, en `components/AlertSystem.tsx` |
+| **«Nueva grupo de figuras»** | El título del formulario junta «Nueva» con lo que se crea, y solo concuerda con «llave». Visto el 29 dic | `dinamyt-combat`: `LlavesSection.tsx`, `llv.nuevaForm` |
 | Las seis columnas de **día** a tipo `date` | `birth_date` (×2) y los `starts_at`/`ends_at` de las suscripciones siguen como `timestamp` a medianoche. No corre prisa; va con su cambio en `common/ciclo.ts` | `OPERAR.md` §5.1-bis |
 | El **selector de apps** dentro de cada app | Hoy se salta de una app a otra pasando por el portal. Necesita saber qué abre cada quien (§4.2) | Las cuatro webs |
 | Las **cuentas viejas de Campeonatos con contraseña propia** | Siguen entrando por el login local aunque su club deje de pagar (D10). Y los dos extras de entonces: avisar al arrancar cuántas cuentas conservan contraseña usable, y en internet dejar el formulario de contraseña debajo de un enlace discreto («entrar sin DINAMYT») | `dinamyt-combat` |

@@ -1905,6 +1905,27 @@ en el código de Campeonatos: está en un archivo por reglamento**, solo con dat
 dentro del archivo, y juega un campeonato con un reglamento inventado: si alguien
 vuelve a escribir un número de hapkido en el código, sale ahí.
 
+### Lo que se elige al crear un campeonato
+
+| Dato | Qué dice | ¿Se cambia después? |
+|---|---|---|
+| `reglamento` | Con cuál compiten todos | No: lo ya puntuado dejaría de cuadrar |
+| `artes` | De qué artes admite gente: vacío, solo la del reglamento; una lista; u `open`, cualquiera | Sí. Quien ya está inscrito se queda |
+| Modalidades | Las que se disputan: es la configuración de categorías con las demás apagadas | Sí, en «Generar llaves». El maestro solo ve las encendidas |
+
+- **A quien es del arte del reglamento, el grupo le sale del cinturón. A quien
+  viene de otra se lo elige quien inscribe**, y quien organiza lo puede corregir
+  antes de aceptarlo. No se propone ninguno: ninguna fuente da esa equivalencia.
+- **En la ficha, un cinturón por arte**: el de hapkido en `cinturon` y los demás en
+  `otros_cinturones`. Un «Azul» de taekwondo no se lee nunca como uno de hapkido.
+- **Con una sola arte no se nombra el arte** en ninguna pantalla, y el formulario,
+  la plantilla de Excel y los impresos son los de siempre.
+- El tatami, el marcador y los impresos solo miran el reglamento.
+- ⚠️ **El PC del evento se actualiza ANTES de bajar el paquete.** Uno viejo no
+  avisa: ignora lo que no entiende, pierde de qué arte viene cada inscrito y
+  jugaría con hapkido un campeonato de otro reglamento. Uno al día sí avisa: si no
+  tiene ese reglamento, no lo importa.
+
 ---
 
 ## 4.14 Academy: escrita, probada y sin montar

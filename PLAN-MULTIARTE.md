@@ -14,11 +14,11 @@
 
 ## Siguiente paso
 
-**La fase 3, Campeonatos: elegir el reglamento y las artes al crear el
-campeonato.** El reglamento de hapkido ya es un archivo aparte (`OPERAR.md`
-§4.13-bis). El catálogo (fase 1) y Membresías (fase 2) ya están en producción:
-cómo funcionan, en `OPERAR.md` §4.26 y §4.27; lo que la revisión del catálogo
-dejó para después, en la hoja de ruta (0.7).
+**La fase 3, Campeonatos: taekwondo, el segundo reglamento.** Antes de empezar
+hace falta la respuesta a P8 (abajo). Al crear un campeonato ya se eligen el
+reglamento, las artes que acepta y las modalidades: cómo funciona, en `OPERAR.md`
+§4.13-bis. El catálogo (fase 1) y Membresías (fase 2) están en §4.26 y §4.27; lo
+que la revisión del catálogo dejó para después, en la hoja de ruta (0.7).
 
 Las referencias de competición y las plantillas de grados están en
 [docs/multiarte/referencias.md](docs/multiarte/referencias.md), con autor,
@@ -86,7 +86,7 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 
 | Pieza | Hoy | Dónde |
 |---|---|---|
-| Campeonatos | Hay un solo reglamento, `hapkido-gha`, y ningún campeonato lo elige: `Campeonato.reglamento` es fijo, y las pantallas que no son del tatami (inscripciones, llaves, reportes, el panel del maestro, la ficha del competidor) piden el de siempre, `reglamento()` sin id | `dinamyt-combat`: `backend/app/models/campeonato.py`, `backend/app/reglamentos/`, `frontend/src/reglamentos/` |
+| Campeonatos | Hay un solo reglamento que elegir, `hapkido-gha`: un campeonato puede aceptar gente de otras artes, pero todos compiten con él | `dinamyt-combat`: `backend/app/reglamentos/`, `frontend/src/reglamentos/` |
 | Textos generales de Campeonatos que dicen hapkido | La descripción, el manifiesto, el pie y la pantalla del juez. Hoy son verdad: cambian al estrenar otro reglamento | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166` |
 | Academy | **Ya es multiarte en su base**: `martial_arts` (con federación), `grades` (orden y `group_name`, el mismo grupo de Campeonatos) y `teacher_martial_arts` | `packages/academy-db/src/schema/artes.ts` |
 
@@ -99,40 +99,24 @@ y lo que entiende el aviso viejo (`cinturonDeAntes` y el `belt` de
 
 ## Fase 3 · Campeonatos
 
-**Al crear el campeonato se eligen el reglamento, las artes que acepta y las
-modalidades**, y el reglamento no cambia después: los combates ya puntuados
-dejarían de cuadrar.
-
-Qué es un reglamento y qué hace falta para añadir otro, en `OPERAR.md` §4.13-bis.
-
-### Un reglamento, varias artes
-
-- En el campeonato, dos datos: `reglamento` (uno, al crear) y `artes` (la del
-  reglamento, una lista, u *open*).
-- **A quien viene de otra arte se le apunta su arte y su cinturón, y el grupo de
-  competencia lo elige quien inscribe**, entre los del reglamento. No sale solo:
-  ninguna fuente da esa equivalencia. A quien es del arte del reglamento le sale
-  del cinturón, como hoy.
-- El tatami, el marcador y los impresos solo miran el reglamento.
+Qué es un reglamento, cómo se elige y qué hace falta para añadir otro, en
+`OPERAR.md` §4.13-bis.
 
 ### El orden, sin saltos
 
-1. **Elegir al crear el campeonato** el reglamento y las artes que acepta, y la
-   inscripción de quien viene de otra arte. Los dos datos viajan también en el
-   traspaso entre internet y el PC del evento (`api/sincronizacion.py`), y las
-   pantallas que hoy piden `reglamento()` sin id pasan a pedir el de su
-   campeonato.
-2. Taekwondo, con las referencias WT documentadas; concretar modalidades y
+1. Taekwondo, con las referencias WT documentadas; concretar modalidades y
    sistema de puntuación del primer evento (P8). Con dos reglamentos hay que
    resolver también:
    - **Sin servidor nadie dice cuál toca.** El panel de contingencia (`/local`) y
      un tatami que se abre ya sin conexión usan el de siempre: habrá que
      preguntarlo o recordarlo.
    - **La casilla de notas de figuras** supone una sola cifra entera (de 0 a 9,99).
-3. Kickboxing, con las referencias WAKO y las modalidades de P9. Aquí los
+   - **La ficha suelta** («Competidores» y su Excel) solo pide el cinturón de
+     hapkido: el de otra arte se pone al inscribir.
+2. Kickboxing, con las referencias WAKO y las modalidades de P9. Aquí los
    nombres de los lados y las voces (Hong, Chung, SUNG, KuMan) pasan también al
    reglamento: hasta taekwondo son los mismos.
-4. Karate y judo, con las referencias WKF e IJF; el orden entre los dos, por
+3. Karate y judo, con las referencias WKF e IJF; el orden entre los dos, por
    decidir. Tres avisos del tatami dicen «punto de oro» (`tat.oroEsperaJuez`,
    `tat.flash.oroBloqueado`, `tat.jc.oroPorAprobar`): salen del reglamento cuando
    llegue uno que decida el empate de otra forma.
