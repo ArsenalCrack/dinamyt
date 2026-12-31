@@ -159,8 +159,8 @@ Y los límites que se aceptaron sabiendo que no tienen arreglo:
 - **Dos personas creadas sin red en dos sitios son dos identidades.** El sistema
   puede proponer coincidencias —documento, nombre + club, nacimiento—, pero
   **confirma una persona**.
-- **Una sesión revocada sigue entrando en Campeonatos y Academy hasta 30 min**:
-  verifican la firma sin preguntar a nadie (§4.11).
+- **Una sesión revocada sigue entrando en Campeonatos hasta 30 min**: verifica la
+  firma sin preguntar a nadie (§4.11). En Academy, un minuto (§4.14).
 - **Sin internet no existe el ecosistema**: en el PC del evento se entra con la
   contraseña de esa instalación o con el QR del tatami.
 
@@ -268,6 +268,9 @@ sudo systemctl restart academy-api academy-web && sudo systemctl status academy-
 
 > ⚠️ **Academy todavía no está montada en la VPS** (§4.14): estos comandos son
 > para cuando lo esté. El montaje, en MONTAR-VPS Anexo B.
+>
+> **La identidad va antes** (§2.3): Academy le pide cada club por una ruta suya,
+> `GET /academy/clubs/:orgId`, y sin ella nadie entra.
 >
 > **`db:migrar`, no `db:migrate`** — la misma trampa que en el ecosystem.
 >
@@ -1322,8 +1325,8 @@ aquí como mapa por si algo vuelve:
 | Membresías | `owner` · `staff` · `guardian` · `student` |
 | Academy | `admin` · `teacher` · `student` |
 
-El maestro del dojang es `owner` en Membresías y `teacher` en Academy; el coach
-es `staff`; el alumno es `competitor` en Campeonatos. Lo que no tiene
+El maestro del dojang es `owner` en Membresías y `admin` en Academy; el coach es
+`staff` y `teacher`; el alumno es `competitor` en Campeonatos. Lo que no tiene
 equivalente —el `judge`, que es de la federación— viaja `null`: mejor no decir
 nada que degradar al azar. **Una ampliación de permisos no se cuela de propina
 en el arreglo de otra cosa**: por eso `owner` no se traduce a `maestro` en
@@ -1338,8 +1341,8 @@ alumno en su club): el diálogo lo avisa, y `POST /organizations/:id/invite` los
 vuelve a escribir uno por uno.
 
 **En Campeonatos** el rol viaja de otra forma, sin `/sync/rol`: lo que dio el
-portal lo quita el portal al entrar (D9, §4.13). **En Academy no viaja**: el
-rol local manda después de la primera vez (`HOJA-DE-RUTA.md`).
+portal lo quita el portal al entrar (D9, §4.13). **Academy no guarda uno propio**:
+se lo pregunta al portal cada vez que alguien entra (§4.14).
 
 #### Por qué no llegó: dónde mirar
 
@@ -1429,7 +1432,7 @@ cierra la administración igual de rápido y con la misma marcha atrás (ninguna
 |---|---|---|
 | Ecosistema | `organizations.service.ts` | Quitarse **y** degradarse, más la regla del último |
 | Membresías | `routes/users.ts`, `PATCH /users/:id` | Cambiarse el rol a uno mismo. Desactivarse y borrarse ya estaban. El superadmin sí puede, porque tiene cómo deshacerlo |
-| Academy | `routes/admin.ts`, `PATCH /admin/users/:id` | Quitarse el `localRole` de `admin`. Suspenderse y eliminarse ya estaban |
+| Academy | `routes/admin.ts`, `PATCH /admin/users/:userId` | Suspender a quien administra el club, uno mismo incluido. El papel no se cambia ahí: sale del portal (§4.14) |
 
 > **Membresías se despliega aparte** (§2.4) y su código vive en
 > `D:\Repositorios\dinamyt-membresias` — nunca en `productos/membresias` (§1.1).
@@ -1532,6 +1535,7 @@ interface JwtPayload {
   role_membresias: string | null;
   role_campeonatos: string | null;
   role_academy: string | null;
+  academy_clubs: { id: string; name: string }[]; // los que le abren Academy (§4.14)
   is_super_admin: boolean;
   jti: string;               // LA SESIÓN a la que pertenece este pase (§4.11)
   timezone: string | null;   // dónde está la persona (§4.12)
@@ -1606,6 +1610,10 @@ emisor** (§5.4) y que su scope esté en `app_scopes`.
 > se aplica AQUÍ); y `POST /sync/aviso-campeonato` (la campana del club: «te
 > invitaron a un campeonato»). Todas validan que los ids sean uuid: otra cosa
 > era un 500 de PostgreSQL.
+>
+> **La de Academy va con el pase de la persona, no con el secreto:**
+> `GET /academy/clubs/:orgId` da un club, sus artes y su gente solo a quien tiene
+> papel en él, y a un alumno solo lo suyo (`modules/academy/`, §4.14).
 
 > **Las dos rutas de afiliar, que son distintas a propósito:**
 > `POST /organizations/:id/invitar-club` la usa el `admin` de la federación y
@@ -1657,13 +1665,14 @@ Los dos primeros dependen de la casilla «mantener la sesión iniciada»
 inactividad** y su tope es de 30 días. **La revocación es inmediata para
 todas**, recordadas incluidas.
 
-**El pase dura 30 minutos, y de eso depende todo lo demás.** Academy y
-Campeonatos verifican la firma sin preguntarle nada a nadie —es lo que las hace
-rápidas e independientes—, así que una sesión cerrada sigue entrando en ellas
-exactamente lo que le quede al pase. Con media hora ese es el peor caso, y **no
-hay que tocar ni una línea de esas apps**: el único que firma es el ecosystem, y
-cuando el navegador vuelve a pedir pase, aquí se comprueba la fila y se dice que
-no.
+**El pase dura 30 minutos, y de eso depende todo lo demás.** Campeonatos
+verifica la firma sin preguntarle nada a nadie —es lo que la hace rápida e
+independiente—, así que una sesión cerrada sigue entrando en ella exactamente lo
+que le quede al pase. Con media hora ese es el peor caso, y **no hay que tocar ni
+una línea de esa app**: el único que firma es el ecosystem, y cuando el navegador
+vuelve a pedir pase, aquí se comprueba la fila y se dice que no. Academy tarda un
+minuto en enterarse: además de la firma, le pregunta al portal por el club, y el
+portal sí mira la sesión (§4.14).
 
 Por eso `JWT_EXPIRES_IN` **solo puede acortar**. Un valor mayor se ignora y se
 avisa por consola: que una variable de entorno olvidada debilite esto en
@@ -1928,20 +1937,70 @@ vuelve a escribir un número de hapkido en el código, sale ahí.
 
 ---
 
-## 4.14 Academy: escrita, probada y sin montar
+## 4.14 Academy: por clubes, y sin montar
 
-**En la VPS no existe** *(comprobado por SSH el 26 sep 2026)*: no hay servicios
+**En la VPS no existe** *(comprobado por SSH el 29 dic 2026)*: no hay servicios
 `academy-api`/`academy-web`, ni sus `.env`, ni bloque en el Caddyfile, y el
 registro `academy` se borró del DNS al encender la nube naranja (MONTAR-VPS
-Anexo D.2). Hasta ese día esta sección decía que estaba «desplegada y
-respondiendo»: no era verdad. Encenderla es la tarea A de `HOJA-DE-RUTA.md`.
+Anexo D.2). Encenderla es la tarea 7 de `HOJA-DE-RUTA.md`.
 
-En código sí está entera, hecha contra los RF-ACA-01…28 del documento de
-requisitos: `academy-api` con **24 pruebas en verde** contra PGlite,
-`academy-web` con sus catorce pantallas, y el login va contra el ecosistema:
-Academy no tiene contraseñas propias.
+En código está entera, hecha contra los RF-ACA-01…28 del documento de requisitos.
+El login va contra el ecosistema: Academy no tiene contraseñas propias.
 
-**El botón del portal es un interruptor**: `ACADEMY_EN_EL_PORTAL` en
+### Manda el portal, y Academy guarda una copia
+
+Cuando alguien entra, `academy-api` le pide su club al portal **con el pase de
+esa persona** (`GET /academy/clubs/:orgId`) y deja la copia igual
+(`lib/copiar-club.ts`): el club, sus artes, la lista de cinturones que usa en cada
+una, su gente y qué entrena cada alumno. La respuesta vale un minuto. **Nada de eso
+se cambia en Academy**: ni artes, ni cinturones, ni papeles, ni quién está en el
+club.
+
+| Su papel en el club (portal) | En Academy | Qué puede |
+|---|---|---|
+| `owner` · `admin` · `maestro` | `admin` | Todo lo de su club: enseñar, ascender y la administración |
+| `coach` | `teacher` | Enseñar y calificar. No asciende: eso lo hace quien gestiona el club |
+| `student` · `member` · `competitor` | `student` | Estudiar, entregar y ver su progreso |
+| `guardian` · `staff` · `judge` | ninguno | No entra, y la pantalla le dice a quién pedírselo |
+
+Un `role_academy` escrito a mano manda sobre esta tabla, como en las demás (§4.2).
+Uno que Academy no conoce se pasa por alto.
+
+- **Todo es de un club.** El pase dice cuáles le abren Academy (`academy_clubs`), y
+  qué es en cada uno lo dice el portal, que mira la base y no un pase de hace media
+  hora. La web manda el que tiene abierto en `X-Dinamyt-Club`: cada pestaña sigue en
+  el suyo, y una nueva abre el último que se eligió. Suspender a alguien también es
+  por club, y no le quita nada fuera de Academy.
+- **Una federación con Academy en su plan** le sale a quien la administra como un
+  club más.
+- **Toda consulta filtra por `req.academy.club.id`.** `aislamiento.spec.ts` prueba
+  cada ruta desde otro club, y falla si aparece una que no tiene su caso.
+- **Lo que cambia el club empieza bloqueando su fila**: copiarlo, ascender, repartir las
+  artes de un maestro y borrar a alguien van uno detrás de otro. Las pruebas no lo ven,
+  porque PGlite atiende de una en una: si se toca, se prueba contra PostgreSQL.
+- **Quién enseña qué** es lo único que se reparte aquí: un `teacher` enseña todas las
+  artes del club, y si en «Administración» se le asigna alguna, solo esas.
+- **Un ascenso se escribe primero en la ficha** (`PUT /users/:id/disciplines`), y de
+  ahí sigue a Membresías (§4.27). Si el portal dice que no, o no contesta, en
+  Academy tampoco pasa.
+- **Un club de una sola arte** no la nombra en ninguna pantalla, y a sus alumnos que
+  no tienen arte puesta los cuenta en ella.
+- **Quien no tiene cinturón** —o tiene uno que ya no está en la lista del club— ve lo
+  del primero.
+- **Si el club cambia de lista**, lo publicado para un cinturón que se llama igual en
+  la nueva pasa solo. El resto no se borra: deja de verse, y espera en «Por ubicar»,
+  en el panel del maestro, a que él diga para cuál es. Un anuncio no espera ahí: se
+  elimina y se publica otro.
+- **Al cambiar el certificado de un ascenso se borra el archivo de antes.** Si se
+  quedara, lo seguiría abriendo quien tuviera su dirección.
+- **Con el portal caído** se sigue con la última copia, sin poder ascender. De un club
+  que nunca se ha copiado no hay nada que enseñar: contesta 503.
+- **El super administrador** abre cualquier club que ya tenga copia; la primera la
+  hace alguien del club al entrar.
+
+### El botón del portal
+
+**Es un interruptor**: `ACADEMY_EN_EL_PORTAL` en
 `apps/ecosystem-portal/src/lib/apps.ts`, hoy `false`. Para encenderlo: `true` y
 **recompilar el portal** (§1.3; el comando es §2.3). Los planes que incluyen
 `academy` siguen dando su scope y el rol sigue viajando en el pase.
@@ -2025,6 +2084,11 @@ Las dos cosas solo programan:
   el aviso dice «se está borrando»): el barrido puede haber borrado en una app
   y estar esperando a otra. Antes de borrar aquí vuelve a leer la fila con
   `FOR UPDATE`.
+- **Lo borrado en Academy no puede volverle.** Academy copia la gente de un club cada
+  vez que alguien entra (§4.14), así que vencido el plazo el portal ya no entrega a
+  esa persona (`cuentaEnPie`), y Academy, al borrarla, bloquea sus clubes y tira lo
+  que recordaba de ellos. Con solo una de las dos, quien entrara al club en ese
+  momento la traía de vuelta con su nombre y su correo.
 - **El barrido diario de las 08:00** (`/subscriptions/avisos/cron`) borra las
   vencidas: primero `POST /sync/supresion` a Membresías,
   `POST /api/sync/supresion` a Campeonatos y `POST /sync/supresion` a Academy,
@@ -2754,6 +2818,7 @@ que nadie lo «arregle» devolviéndolo.
 | Los textos, es/en | `lib/i18n.tsx` (portal y Academy) |
 | Elegirlos | `components/Apariencia.tsx`, en el perfil del portal |
 | El control flotante 🌐 | `components/ControlesApariencia.tsx` (Academy, igual que Membresías) |
+| La pantalla de «no se abre» y la de pausa | `.portero`, en el `globals.css` de Academy y en el de Membresías: si cambia una, cambia la otra |
 | Validación | `common/validacion.ts` (`validarTema`, `validarIdioma`) |
 | Las columnas | migración `0021_tema_e_idioma` |
 
@@ -3151,6 +3216,8 @@ La ficha se escribe en el portal y Membresías guarda una copia (§4.7):
 | Las artes del club, con sus grados | `organization_arts` y el catálogo | `orgs.arts`, que se reemplaza entero | `/sync/club`, al cambiar algo que las afecte (también en su federación), y `/sync/plan`, cada mañana |
 | Los cinturones de la persona | `user_disciplines` | `user_belts` | `/sync/persona` y `/sync/pertenencia`; y de vuelta, al inscribir allí, `/sync/alta` |
 
+- **Academy guarda copia de las dos cosas** y no recibe avisos: la pone al día cuando
+  alguien entra (§4.14).
 - **Si a un club no le salen los cinturones en Membresías**, su `orgs.arts` está
   vacío: o no ha dicho qué enseña, o se perdió el aviso. Lo repone el reloj de la
   mañana, o «Sincronizar ahora» en `/admin`.
@@ -3581,6 +3648,15 @@ volver atrás a esa pantalla la hacía cerrar sesión y reenviar otra vez.
 
 > **La regla:** una salida no es una navegación. Lo que se deja atrás no puede
 > quedar a una flecha de distancia.
+
+### Y en Academy el pase volvía solo
+
+Academy no pasa por `PORTAL/salir`: su pase es el mismo del portal, y cerrarlo en
+`POST /auth/logout` lo cierra en los dos. Pero sale sin recargar la página, y el
+router de Next recuerda la dirección completa con la que se cargó: al volver a
+`/login` reponía el `#token=…` del salto, la pantalla lo guardaba otra vez y la
+persona seguía dentro. Por eso `/login` no usa dos veces el mismo pase
+(`paseYaUsado`). A Campeonatos y a Membresías no les pasa: salen recargando.
 
 ## 5.16 `${v:-X}` no imprime «X»: imprime el valor
 

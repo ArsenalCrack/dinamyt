@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { useId } from 'react';
+import { fondoCinturon } from '@dinamyt/shared';
 import {
   EL_QUE_TIENE,
-  fondoCinturon,
   NO_LO_ENTRENA,
   SIN_CINTURON,
   type useCinturones,

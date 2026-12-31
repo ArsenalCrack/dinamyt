@@ -16,14 +16,14 @@ const ACADEMY_URL = process.env.NEXT_PUBLIC_ACADEMY_URL || 'http://localhost:300
 /**
  * **Academy está apagada en el portal.** *(30 de agosto de 2026)*
  *
- * La app existe, está desplegada y responde por su dirección de siempre; lo
- * que se retira es el botón «Entrar a Academy» del panel de aplicaciones del
- * dashboard, porque el producto todavía no se ofrece.
+ * La app está escrita y todavía no está montada en el servidor (§4.14 de
+ * OPERAR): lo que se retira es el botón «Entrar a Academy» del panel de
+ * aplicaciones del dashboard, porque el producto todavía no se ofrece.
  *
- * ── Para volver a encenderla ──
+ * ── Para encenderla ──
  *
- * Poner esto en `true` y **recompilar el portal** (§1.3 de OPERAR: no basta
- * con reiniciarlo). Eso es todo — no hay nada más que tocar: los planes que
+ * Montada ya (MONTAR-VPS, Anexo B), poner esto en `true` y **recompilar el
+ * portal** (§1.3 de OPERAR: no basta con reiniciarlo). Eso es todo: los planes que
  * incluyen `academy` siguen dando su scope, el rol sigue viajando en el pase y
  * el salto por `#token=` sigue funcionando. El botón vuelve exactamente donde
  * estaba, para quien tenga el scope.

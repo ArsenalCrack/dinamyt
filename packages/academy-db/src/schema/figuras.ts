@@ -6,8 +6,10 @@ import {
   decimal,
   timestamp,
   jsonb,
+  index,
 } from 'drizzle-orm/pg-core';
 import { aca, estadoFiguraEnum } from './_schema';
+import { clubs } from './clubes';
 import { martialArts, grades } from './artes';
 
 // ── Figuras (katas) con visión por computador — módulo dinamyt-figuras ──────
@@ -16,26 +18,32 @@ import { martialArts, grades } from './artes';
 // correcciones con marca de tiempo e imágenes comparativas.
 
 /** Figura de referencia de un grado, subida por el maestro. */
-export const referenceFigures = aca.table('reference_figures', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  martialArtId: uuid('martial_art_id')
-    .notNull()
-    .references(() => martialArts.id),
-  gradeId: uuid('grade_id')
-    .notNull()
-    .references(() => grades.id),
-  name: varchar('name', { length: 160 }).notNull(),
-  description: text('description'),
-  /** Ruta del video dentro del almacén de archivos de Academy. */
-  videoPath: varchar('video_path', { length: 300 }).notNull(),
-  /** Ruta del .npz con ángulos/landmarks precalculados por el servicio. */
-  anglesPath: varchar('angles_path', { length: 300 }),
-  /** % de frames con pose detectada al extraer la referencia. */
-  detectionRate: decimal('detection_rate', { precision: 5, scale: 1 }),
-  uploadedByUserId: uuid('uploaded_by_user_id').notNull(),
-  isDeleted: boolean('is_deleted').notNull().default(false),
-  createdAt: timestamp('created_at').defaultNow(),
-});
+export const referenceFigures = aca.table(
+  'reference_figures',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clubId: uuid('club_id')
+      .notNull()
+      .references(() => clubs.id),
+    martialArtId: uuid('martial_art_id')
+      .notNull()
+      .references(() => martialArts.id),
+    /** Vacío: para todos los cinturones. */
+    gradeId: uuid('grade_id').references(() => grades.id),
+    name: varchar('name', { length: 160 }).notNull(),
+    description: text('description'),
+    /** Ruta del video dentro del almacén de archivos de Academy. */
+    videoPath: varchar('video_path', { length: 300 }).notNull(),
+    /** Ruta del .npz con ángulos/landmarks precalculados por el servicio. */
+    anglesPath: varchar('angles_path', { length: 300 }),
+    /** % de frames con pose detectada al extraer la referencia. */
+    detectionRate: decimal('detection_rate', { precision: 5, scale: 1 }),
+    uploadedByUserId: uuid('uploaded_by_user_id').notNull(),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow(),
+  },
+  (t) => [index('ix_figure_club').on(t.clubId, t.martialArtId)],
+);
 
 /** Intento del estudiante contra una referencia. `resultJson` guarda el
  *  reporte completo del servicio (score por articulación, correcciones con

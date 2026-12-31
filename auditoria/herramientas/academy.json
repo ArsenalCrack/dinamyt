@@ -16,6 +16,6 @@
     { "ruta": "/tablero", "roles": ["profesor"] },
     { "ruta": "/maestro", "roles": ["profesor"] },
     { "ruta": "/maestro/revisar/[id]", "roles": ["profesor"], "descubrir": { "desde": "/maestro", "patron": "/maestro/revisar/" } },
-    { "ruta": "/admin", "roles": ["super"] }
+    { "ruta": "/admin", "roles": ["profesor"] }
   ]
 }

@@ -1,233 +1,48 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
-import {
-  obtenerToken,
-  getArtesAPI,
-  crearArteAPI,
-  patchArteAPI,
-  getMaestrosAPI,
-  asignarMaestroAPI,
-  quitarMaestroAPI,
-  getUsuariosAdminAPI,
-  patchUsuarioAdminAPI,
-  getSolicitudesAPI,
-  resolverSolicitudAPI,
-  getReportesAPI,
-  extraerError,
-  type Arte,
-  type UsuarioLocal,
-  type SolicitudMaestro,
-} from '@/lib/api';
-import { getRolEfectivo } from '@/lib/session';
+import { useCallback, useEffect, useState } from 'react';
+import { SinArte, useArtes } from '@/components/Artes';
 import { Avatar } from '@/components/Avatar';
+import { Cinturon } from '@/components/Cinturones';
+import {
+  elegirArtesAPI,
+  extraerError,
+  getMaestrosAPI,
+  getPersonasAPI,
+  getReportesAPI,
+  PORTAL_URL,
+  suspenderAPI,
+  type Arte,
+  type Maestro,
+  type PersonaDelClub,
+} from '@/lib/api';
+import { useI18n } from '@/lib/i18n';
+import { claveDelRol } from '@/lib/session';
 
-type Tab = 'artes' | 'usuarios' | 'solicitudes' | 'reportes';
+type Tab = 'personas' | 'artes' | 'reportes';
 
-// ── Pestaña: Artes marciales (RF-ACA-06/08/09) ───────────────────────────────
-function TabArtes({ artes, recargar }: { artes: Arte[]; recargar: () => Promise<void> }) {
-  const [error, setError] = useState('');
-  const [ok, setOk] = useState('');
-  const [creando, setCreando] = useState(false);
-  const [nombre, setNombre] = useState('');
-  const [descripcion, setDescripcion] = useState('');
-  const [federacion, setFederacion] = useState('');
-  const [gradosTexto, setGradosTexto] = useState('');
-  const [expandida, setExpandida] = useState<string | null>(null);
-  const [maestros, setMaestros] = useState<Awaited<ReturnType<typeof getMaestrosAPI>>>([]);
-  const [emailMaestro, setEmailMaestro] = useState('');
-
-  async function crear(e: FormEvent) {
-    e.preventDefault();
-    setError('');
-    setOk('');
-    // Un grado por línea; opcionalmente "Nombre | GRUPO".
-    const grados = gradosTexto
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => {
-        const [name, groupName] = l.split('|').map((s) => s.trim());
-        return { name, groupName: groupName || undefined };
-      });
-    try {
-      await crearArteAPI({
-        name: nombre,
-        description: descripcion || undefined,
-        federation: federacion || undefined,
-        grados,
-      });
-      setOk('Arte marcial registrada (RF-ACA-06).');
-      setNombre('');
-      setDescripcion('');
-      setFederacion('');
-      setGradosTexto('');
-      setCreando(false);
-      await recargar();
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  async function alternar(arte: Arte) {
-    setError('');
-    try {
-      await patchArteAPI(arte.id, { isActive: !arte.isActive });
-      await recargar();
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  async function verMaestros(arteId: string) {
-    if (expandida === arteId) {
-      setExpandida(null);
-      return;
-    }
-    try {
-      setMaestros(await getMaestrosAPI(arteId));
-      setExpandida(arteId);
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  async function asignar(arteId: string) {
-    setError('');
-    try {
-      await asignarMaestroAPI(arteId, emailMaestro);
-      setEmailMaestro('');
-      setMaestros(await getMaestrosAPI(arteId));
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  async function quitar(arteId: string, userId: string) {
-    try {
-      await quitarMaestroAPI(arteId, userId);
-      setMaestros(await getMaestrosAPI(arteId));
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
+/** Lo que aquí solo se mira, se cambia allí. */
+function EnElPortal({ children }: { children: React.ReactNode }) {
+  const { t } = useI18n();
   return (
-    <div style={{ display: 'grid', gap: '1rem' }}>
-      {!creando ? (
-        <button className="btn btn-gold" style={{ justifySelf: 'start' }} onClick={() => setCreando(true)}>
-          ＋ Registrar arte marcial
-        </button>
-      ) : (
-        <form onSubmit={crear} className="card" style={{ padding: '1.1rem 1.25rem' }}>
-          <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>Nueva arte marcial</h3>
-          <label className="muted" style={{ fontSize: '0.78rem' }}>Nombre</label>
-          <input value={nombre} onChange={(e) => setNombre(e.target.value)} required maxLength={120} style={{ margin: '0.25rem 0 0.7rem' }} />
-          <label className="muted" style={{ fontSize: '0.78rem' }}>Descripción</label>
-          <input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={300} style={{ margin: '0.25rem 0 0.7rem' }} />
-          <label className="muted" style={{ fontSize: '0.78rem' }}>Federación de referencia</label>
-          <input value={federacion} onChange={(e) => setFederacion(e.target.value)} maxLength={160} style={{ margin: '0.25rem 0 0.7rem' }} />
-          <label className="muted" style={{ fontSize: '0.78rem' }}>
-            Sistema de grados: uno por línea, en orden (opcional «Nombre | GRUPO»)
-          </label>
-          <textarea
-            rows={6}
-            placeholder={'Blanco | BLANCO\nAmarillo | PRINCIPIANTE\n…'}
-            value={gradosTexto}
-            onChange={(e) => setGradosTexto(e.target.value)}
-            maxLength={2000}
-            required
-            style={{ margin: '0.25rem 0 0.7rem', fontFamily: 'var(--font-mono)' }}
-          />
-          {error && <p className="msg-error" style={{ marginBottom: '0.6rem', fontSize: '0.85rem' }}>{error}</p>}
-          <div style={{ display: 'flex', gap: '0.6rem' }}>
-            <button className="btn btn-gold" type="submit">Registrar</button>
-            <button type="button" className="btn btn-outline" onClick={() => setCreando(false)}>Cancelar</button>
-          </div>
-        </form>
-      )}
-      {ok && <p className="msg-ok" style={{ fontSize: '0.85rem' }}>{ok}</p>}
-      {error && !creando && <p className="msg-error" style={{ fontSize: '0.85rem' }}>{error}</p>}
-
-      {artes.map((a) => (
-        <div key={a.id} className="card" style={{ padding: '1rem 1.2rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 600 }}>{a.name}</span>
-            <span className="badge">{a.grados.length} grados</span>
-            {a.isActive ? (
-              <span className="badge badge-ok">Habilitada</span>
-            ) : (
-              <span className="badge badge-danger">Deshabilitada</span>
-            )}
-            <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem' }}>
-              <button className="btn btn-outline btn-sm" onClick={() => void verMaestros(a.id)}>
-                {expandida === a.id ? 'Ocultar maestros' : 'Maestros'}
-              </button>
-              <button
-                className={a.isActive ? 'btn btn-danger btn-sm' : 'btn btn-gold btn-sm'}
-                onClick={() => void alternar(a)}
-                title="Deshabilitar no borra el contenido (RF-ACA-08)"
-              >
-                {a.isActive ? 'Deshabilitar' : 'Habilitar'}
-              </button>
-            </span>
-          </div>
-          {a.federation && (
-            <p className="muted" style={{ fontSize: '0.8rem', marginTop: '0.3rem' }}>{a.federation}</p>
-          )}
-          {expandida === a.id && (
-            <div style={{ marginTop: '0.8rem' }}>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
-                <input
-                  type="email"
-                  placeholder="correo@delmaestro.com"
-                  maxLength={160}
-                  value={emailMaestro}
-                  onChange={(e) => setEmailMaestro(e.target.value)}
-                  style={{ flex: 1, minWidth: 200 }}
-                />
-                <button className="btn btn-gold btn-sm" onClick={() => void asignar(a.id)}>
-                  Asignar maestro
-                </button>
-              </div>
-              {maestros.length === 0 ? (
-                <p className="muted" style={{ fontSize: '0.85rem' }}>Sin maestros asignados.</p>
-              ) : (
-                <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '0.35rem' }}>
-                  {maestros.map((m) => (
-                    <li key={m.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.9rem' }}>
-                      <Avatar src={m.avatarUrl} nombre={m.fullName ?? m.email ?? '?'} size={28} />
-                      <span>{m.fullName ?? m.email ?? m.teacherUserId.slice(0, 8)}</span>
-                      <span className="muted" style={{ fontSize: '0.78rem' }}>{m.email}</span>
-                      <button
-                        className="btn btn-danger btn-sm"
-                        style={{ marginLeft: 'auto' }}
-                        onClick={() => void quitar(a.id, m.teacherUserId)}
-                      >
-                        Quitar
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      ))}
-    </div>
+    <p className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.9rem' }}>
+      {children}{' '}
+      <a href={`${PORTAL_URL}/mi-organizacion`} style={{ color: 'var(--gold)' }}>
+        {t('portal.miOrganizacion')}
+      </a>
+    </p>
   );
 }
 
-// ── Pestaña: Usuarios (RF-ACA-26) ────────────────────────────────────────────
-function TabUsuarios() {
-  const [usuarios, setUsuarios] = useState<UsuarioLocal[]>([]);
+// ── Pestaña: Personas (RF-ACA-26) ────────────────────────────────────────────
+function TabPersonas() {
+  const { t } = useI18n();
+  const [personas, setPersonas] = useState<PersonaDelClub[]>([]);
   const [error, setError] = useState('');
 
   const cargar = useCallback(async () => {
     try {
-      // Incluye los soft-deleted para poder restaurarlos.
-      setUsuarios(await getUsuariosAdminAPI(true));
+      setPersonas(await getPersonasAPI());
     } catch (err) {
       setError(extraerError(err));
     }
@@ -236,10 +51,10 @@ function TabUsuarios() {
     void cargar();
   }, [cargar]);
 
-  async function cambiar(u: UsuarioLocal, body: Record<string, unknown>) {
+  async function suspender({ userId, suspended }: PersonaDelClub) {
     setError('');
     try {
-      await patchUsuarioAdminAPI(u.id, body);
+      await suspenderAPI(userId, !suspended);
       await cargar();
     } catch (err) {
       setError(extraerError(err));
@@ -248,83 +63,46 @@ function TabUsuarios() {
 
   return (
     <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
-      <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>Usuarios de Academy</h3>
-      <p className="muted" style={{ fontSize: '0.78rem', marginBottom: '0.7rem' }}>
-        El rol local prevalece sobre el del token; suspender o eliminar aquí NO toca
-        la cuenta del ecosistema (RF-ACA-26).
-      </p>
+      <EnElPortal>{t('admin.personasTexto')}</EnElPortal>
       {error && <p className="msg-error" style={{ marginBottom: '0.6rem', fontSize: '0.85rem' }}>{error}</p>}
       <div className="tabla-scroll">
         <table>
           <thead>
             <tr>
-              <th>Usuario</th>
-              <th>Matrículas</th>
-              <th>Rol local</th>
-              <th>Estado</th>
+              <th>{t('admin.persona')}</th>
+              <th>{t('admin.papel')}</th>
+              <th>{t('admin.entrena')}</th>
               <th></th>
             </tr>
           </thead>
           <tbody>
-            {usuarios.map((u) => (
-              <tr key={u.id}>
+            {personas.map((p) => (
+              <tr key={p.userId}>
                 <td>
-                  {u.fullName ?? '—'}
-                  <span className="muted" style={{ display: 'block', fontSize: '0.75rem' }}>{u.email}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Avatar src={p.avatarUrl} nombre={p.fullName ?? p.email ?? '?'} size={30} />
+                    <span>
+                      {p.fullName ?? '—'}
+                      <span className="muted" style={{ display: 'block', fontSize: '0.75rem' }}>{p.email}</span>
+                    </span>
+                  </span>
                 </td>
-                <td style={{ fontSize: '0.8rem' }}>{u.matriculas?.join(', ') || '—'}</td>
+                <td>{t(claveDelRol(p.role))}</td>
+                <td style={{ fontSize: '0.85rem' }}>{p.matriculas.join(', ') || '—'}</td>
                 <td>
-                  <select
-                    value={u.localRole ?? ''}
-                    onChange={(e) =>
-                      void cambiar(u, { localRole: e.target.value === '' ? null : e.target.value })
-                    }
-                    style={{ maxWidth: 150 }}
-                  >
-                    <option value="">— del token —</option>
-                    <option value="student">Estudiante</option>
-                    <option value="teacher">Maestro</option>
-                    <option value="admin">Administrador</option>
-                  </select>
-                </td>
-                <td>
-                  {u.deletedAt ? (
-                    <span className="badge badge-danger">Eliminado</span>
-                  ) : u.suspended ? (
-                    <span className="badge badge-danger">Suspendido</span>
-                  ) : (
-                    <span className="badge badge-ok">Activo</span>
-                  )}
-                </td>
-                <td>
-                  <div style={{ display: 'flex', gap: '0.4rem' }}>
-                    {u.deletedAt ? (
+                  {/* A quien administra no se le suspende: no podría volver a
+                      entrar para deshacerlo. */}
+                  {p.role !== 'admin' && (
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      {p.suspended && <span className="badge badge-danger">{t('admin.suspendida')}</span>}
                       <button
-                        className="btn btn-gold btn-sm"
-                        onClick={() => void cambiar(u, { restaurar: true })}
+                        className={p.suspended ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
+                        onClick={() => void suspender(p)}
                       >
-                        Restaurar
+                        {t(p.suspended ? 'admin.reactivar' : 'admin.suspender')}
                       </button>
-                    ) : (
-                      <>
-                        <button
-                          className={u.suspended ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
-                          onClick={() => void cambiar(u, { suspended: !u.suspended })}
-                        >
-                          {u.suspended ? 'Reactivar' : 'Suspender'}
-                        </button>
-                        <button
-                          className="btn btn-danger btn-sm"
-                          onClick={() => {
-                            if (confirm('¿Eliminar (soft delete) este usuario de Academy?'))
-                              void cambiar(u, { eliminar: true });
-                          }}
-                        >
-                          Eliminar
-                        </button>
-                      </>
-                    )}
-                  </div>
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
@@ -335,14 +113,60 @@ function TabUsuarios() {
   );
 }
 
-// ── Pestaña: Solicitudes de maestro (RF-ACA-27) ──────────────────────────────
-function TabSolicitudes() {
-  const [solicitudes, setSolicitudes] = useState<SolicitudMaestro[]>([]);
+// ── Pestaña: Artes y maestros (RF-ACA-06/09) ─────────────────────────────────
+function TabArtes() {
+  const { t } = useI18n();
+  const { artes, error, sinArte } = useArtes();
+
+  if (sinArte) return <SinArte />;
+  return (
+    <div style={{ display: 'grid', gap: '1rem' }}>
+      <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
+        <EnElPortal>{t('admin.artesTexto')}</EnElPortal>
+        {error && <p className="msg-error" style={{ fontSize: '0.85rem' }}>{error}</p>}
+        <div style={{ display: 'grid', gap: '1rem' }}>
+          {artes.map((arte) => (
+            <section key={arte.id}>
+              <h3 style={{ fontWeight: 600, marginBottom: '0.4rem' }}>{arte.name}</h3>
+              {arte.grados.length === 0 ? (
+                <p className="muted" style={{ fontSize: '0.85rem' }}>{t('admin.sinCinturones')}</p>
+              ) : (
+                <ul
+                  style={{
+                    listStyle: 'none',
+                    padding: 0,
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: '0.4rem 1rem',
+                    fontSize: '0.85rem',
+                  }}
+                >
+                  {arte.grados.map((g) => (
+                    <li key={g.id} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                      <Cinturon grado={g} /> {g.name}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          ))}
+        </div>
+      </div>
+      {artes.length > 1 && <QueEnsena artes={artes} />}
+    </div>
+  );
+}
+
+/** Qué arte da cada maestro. Quien administra el club las da todas y no sale. */
+function QueEnsena({ artes }: { artes: Arte[] }) {
+  const { t } = useI18n();
+  const [maestros, setMaestros] = useState<Maestro[] | null>(null);
+  const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
 
   const cargar = useCallback(async () => {
     try {
-      setSolicitudes(await getSolicitudesAPI());
+      setMaestros(await getMaestrosAPI());
     } catch (err) {
       setError(extraerError(err));
     }
@@ -351,61 +175,61 @@ function TabSolicitudes() {
     void cargar();
   }, [cargar]);
 
-  async function resolver(id: string, aprobar: boolean) {
+  const suyas = (m: Maestro) => m.artes ?? artes.map((a) => a.id);
+
+  async function alternar(maestro: Maestro, arteId: string) {
+    // Se guarda la lista entera: con la de antes, la segunda casilla borraría
+    // la primera.
+    if (guardando) return;
+    const antes = suyas(maestro);
+    const ahora = antes.includes(arteId)
+      ? antes.filter((id) => id !== arteId)
+      : [...antes, arteId];
     setError('');
+    setGuardando(true);
     try {
-      await resolverSolicitudAPI(id, aprobar);
+      // Todas es «todas», también la que el club añada mañana.
+      await elegirArtesAPI(maestro.userId, ahora.length === artes.length ? null : ahora);
       await cargar();
     } catch (err) {
       setError(extraerError(err));
+    } finally {
+      setGuardando(false);
     }
   }
 
   return (
     <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
-      <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>Solicitudes de maestro</h3>
+      <h3 className="eyebrow" style={{ marginBottom: '0.5rem' }}>{t('admin.queEnsena')}</h3>
+      <p className="muted" style={{ fontSize: '0.85rem', marginBottom: '0.8rem' }}>
+        {t(maestros?.length === 0 ? 'admin.sinMaestros' : 'admin.queEnsenaTexto')}
+      </p>
       {error && <p className="msg-error" style={{ marginBottom: '0.6rem', fontSize: '0.85rem' }}>{error}</p>}
-      {solicitudes.length === 0 ? (
-        <p className="muted" style={{ fontSize: '0.85rem' }}>Sin solicitudes.</p>
-      ) : (
-        <div style={{ display: 'grid', gap: '0.6rem' }}>
-          {solicitudes.map((s) => (
-            <div
-              key={s.id}
-              style={{
-                display: 'flex',
-                gap: '0.6rem',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                borderBottom: '1px solid var(--border)',
-                paddingBottom: '0.6rem',
-              }}
-            >
-              <div style={{ flex: 1, minWidth: 220 }}>
-                <p style={{ fontWeight: 600 }}>{s.fullName ?? s.userId.slice(0, 8)}</p>
-                <p className="muted" style={{ fontSize: '0.8rem' }}>
-                  {s.arteNombre ? `Arte: ${s.arteNombre} · ` : ''}
-                  {s.message || 'Sin mensaje'}
-                </p>
-              </div>
-              {s.status === 'PENDIENTE' ? (
-                <div style={{ display: 'flex', gap: '0.4rem' }}>
-                  <button className="btn btn-gold btn-sm" onClick={() => void resolver(s.id, true)}>
-                    Aprobar
-                  </button>
-                  <button className="btn btn-danger btn-sm" onClick={() => void resolver(s.id, false)}>
-                    Rechazar
-                  </button>
-                </div>
-              ) : (
-                <span className={s.status === 'APROBADA' ? 'badge badge-ok' : 'badge badge-danger'}>
-                  {s.status}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
+      <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: '0.8rem' }}>
+        {maestros?.map((m) => {
+          const nombre = m.fullName ?? m.email ?? '—';
+          return (
+            <li key={m.userId} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem 1rem', flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem', minWidth: 200 }}>
+                <Avatar src={m.avatarUrl} nombre={nombre} size={28} /> {nombre}
+              </span>
+              <span role="group" aria-label={nombre} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem 1rem' }}>
+                {artes.map((a) => (
+                  <label key={a.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.9rem' }}>
+                    <input
+                      type="checkbox"
+                      checked={suyas(m).includes(a.id)}
+                      aria-disabled={guardando}
+                      onChange={() => void alternar(m, a.id)}
+                    />
+                    {a.name}
+                  </label>
+                ))}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -456,11 +280,9 @@ function TabReportes() {
               </div>
             ))}
           </div>
-          <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
-            <h3 className="eyebrow" style={{ marginBottom: '0.6rem' }}>Matrículas por arte marcial</h3>
-            {Object.keys(datos.usuariosPorArte).length === 0 ? (
-              <p className="muted" style={{ fontSize: '0.85rem' }}>Sin matrículas todavía.</p>
-            ) : (
+          {Object.keys(datos.usuariosPorArte).length > 1 && (
+            <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
+              <h3 className="eyebrow" style={{ marginBottom: '0.6rem' }}>Matrículas por arte marcial</h3>
               <table>
                 <thead>
                   <tr>
@@ -477,8 +299,8 @@ function TabReportes() {
                   ))}
                 </tbody>
               </table>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -487,36 +309,12 @@ function TabReportes() {
 
 // ── Página ────────────────────────────────────────────────────────────────────
 export default function Admin() {
-  const router = useRouter();
-  const [rol, setRol] = useState<string | null>(null);
-  const [artes, setArtes] = useState<Arte[]>([]);
-  const [tab, setTab] = useState<Tab>('artes');
-
-  const recargarArtes = useCallback(async () => {
-    setArtes(await getArtesAPI());
-  }, []);
-
-  useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
-    void (async () => {
-      const r = await getRolEfectivo();
-      setRol(r);
-      if (r !== 'admin') {
-        router.replace('/aprender');
-        return;
-      }
-      await recargarArtes();
-    })();
-  }, [router, recargarArtes]);
-
-  if (rol !== 'admin') return null;
+  const { t } = useI18n();
+  const [tab, setTab] = useState<Tab>('personas');
 
   return (
     <main style={{ maxWidth: 980, margin: '0 auto', padding: '1.5rem 1rem 3rem' }}>
-      <p className="eyebrow" style={{ marginBottom: '0.3rem' }}>Gestión global</p>
+      <p className="eyebrow" style={{ marginBottom: '0.3rem' }}>{t('admin.tuClub')}</p>
       <h1 className="display" style={{ fontSize: '1.7rem', marginBottom: '1rem' }}>
         Administración de Academy
       </h1>
@@ -524,25 +322,23 @@ export default function Admin() {
       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1.1rem' }}>
         {(
           [
-            ['artes', 'Artes marciales'],
-            ['usuarios', 'Usuarios'],
-            ['solicitudes', 'Solicitudes'],
+            ['personas', t('admin.personas')],
+            ['artes', t('admin.artes')],
             ['reportes', 'Reportes'],
           ] as [Tab, string][]
-        ).map(([t, etiqueta]) => (
+        ).map(([valor, etiqueta]) => (
           <button
-            key={t}
-            className={tab === t ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
-            onClick={() => setTab(t)}
+            key={valor}
+            className={tab === valor ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
+            onClick={() => setTab(valor)}
           >
             {etiqueta}
           </button>
         ))}
       </div>
 
-      {tab === 'artes' && <TabArtes artes={artes} recargar={recargarArtes} />}
-      {tab === 'usuarios' && <TabUsuarios />}
-      {tab === 'solicitudes' && <TabSolicitudes />}
+      {tab === 'personas' && <TabPersonas />}
+      {tab === 'artes' && <TabArtes />}
       {tab === 'reportes' && <TabReportes />}
     </main>
   );

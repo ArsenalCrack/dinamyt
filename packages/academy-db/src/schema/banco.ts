@@ -8,6 +8,7 @@ import {
   jsonb,
 } from 'drizzle-orm/pg-core';
 import { aca, tipoPreguntaEnum } from './_schema';
+import { clubs } from './clubes';
 import { martialArts } from './artes';
 import { questions } from './evaluaciones';
 
@@ -25,11 +26,14 @@ export const questionCriteria = aca.table('question_criteria', {
   orderIndex: integer('order_index').notNull().default(0),
 });
 
-/** Pregunta guardada en el BANCO personal del maestro, reutilizable entre
+/** Pregunta guardada en el BANCO del maestro en un club, reutilizable entre
  *  evaluaciones. `opciones`/`criterios` van como JSON (es una plantilla, no
  *  participa del historial de intentos). */
 export const questionBank = aca.table('question_bank', {
   id: uuid('id').primaryKey().defaultRandom(),
+  clubId: uuid('club_id')
+    .notNull()
+    .references(() => clubs.id),
   teacherUserId: uuid('teacher_user_id').notNull(),
   martialArtId: uuid('martial_art_id')
     .notNull()

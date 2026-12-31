@@ -9,10 +9,12 @@
 export type AppScope = 'academy' | 'campeonatos' | 'membresias';
 
 /**
- * Roles de un usuario dentro de DINAMYT Academy (§2.2 de la spec):
- * - admin: gestión global de la plataforma — artes marciales, maestros, reportes.
- * - teacher: publica contenidos, crea evaluaciones y certifica avances de grado.
- * - student: accede al material de su grado, rinde evaluaciones y ve su progreso.
+ * Lo que es una persona en DINAMYT Academy, en un club:
+ * - admin: lo administra — su gente, qué enseña cada maestro y los reportes.
+ * - teacher: publica, crea evaluaciones y las califica en las artes que enseña.
+ * - student: ve el material de su cinturón, rinde y sigue su progreso.
+ *
+ * Los cinturones no salen de aquí: los pone quien gestiona el club en el portal.
  */
 export type AcademyRole = 'admin' | 'teacher' | 'student';
 

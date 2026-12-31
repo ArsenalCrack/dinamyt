@@ -78,7 +78,7 @@ se han incorporado sus plantillas ni reglamentos a la aplicación.
 | 1 | El catálogo: artes y listas de cinturones, en el ecosistema | En producción desde el 26 dic 2026 |
 | 2 | Membresías: el club elige sus artes y sus cinturones | En producción desde el 27 dic 2026; queda su limpieza |
 | 3 | Campeonatos: el campeonato elige arte, reglamento y modalidades | En curso; es la más grande |
-| 4 | Academy lee el mismo catálogo | Antes de encenderla (tarea 7 de la hoja) |
+| 4 | Academy lee el mismo catálogo | Hecha en el código (`OPERAR.md` §4.14); llega a producción al encenderla (tarea 7 de la hoja) |
 
 ## Dónde estamos (29 dic 2026)
 
@@ -88,7 +88,6 @@ Lo que hoy es solo de hapkido, pieza por pieza:
 |---|---|---|
 | Campeonatos | Hay un solo reglamento que elegir, `hapkido-gha`: un campeonato puede aceptar gente de otras artes, pero todos compiten con él | `dinamyt-combat`: `backend/app/reglamentos/`, `frontend/src/reglamentos/` |
 | Textos generales de Campeonatos que dicen hapkido | La descripción, el manifiesto, el pie y la pantalla del juez. Hoy son verdad: cambian al estrenar otro reglamento | `frontend/src/app/layout.tsx:58`, `public/manifest.webmanifest`, `components/PieDePagina.tsx:65`, `app/juez/page.tsx:166` |
-| Academy | **Ya es multiarte en su base**: `martial_arts` (con federación), `grades` (orden y `group_name`, el mismo grupo de Campeonatos) y `teacher_martial_arts` | `packages/academy-db/src/schema/artes.ts` |
 
 ## Fase 2 · Lo que queda: la limpieza
 
@@ -139,12 +138,6 @@ federación.
 
 **Hecho cuando:** un campeonato de taekwondo se crea, se puntúa en vivo y se
 imprime con su reglamento, y los campeonatos de hapkido dan lo mismo que antes.
-
-## Fase 4 · Academy
-
-Ya guarda artes y grados por su cuenta. Antes de encenderla (tarea 7 de la
-hoja de ruta), que lea el catálogo del ecosistema en vez del suyo, para que el
-cinturón de un alumno sea el mismo en las cuatro webs.
 
 ## Preguntas abiertas
 

@@ -1,40 +1,18 @@
 'use client';
 
 import { use, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { api, obtenerToken, extraerError, archivoUrl } from '@/lib/api';
-
-interface Avance {
-  id: string;
-  fromGradeName: string | null;
-  toGradeName: string;
-  approvedByName: string | null;
-  notes: string | null;
-  certificateUrl: string | null;
-  advancedAt: string;
-  arteNombre: string;
-  federation: string | null;
-  estudianteNombre: string | null;
-}
+import { getAvanceAPI, extraerError, archivoUrl } from '@/lib/api';
 
 /** Certificado de ascenso de grado: pantalla elegante + «Guardar como PDF»
  *  (imprime solo el diploma gracias al CSS de impresión). */
 export default function Certificado({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
-  const [avance, setAvance] = useState<Avance | null>(null);
+  const [avance, setAvance] = useState<Awaited<ReturnType<typeof getAvanceAPI>> | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
-    api
-      .get(`/avances/${id}`)
-      .then((r) => setAvance(r.data))
-      .catch((err) => setError(extraerError(err)));
-  }, [id, router]);
+    getAvanceAPI(id).then(setAvance, (err) => setError(extraerError(err)));
+  }, [id]);
 
   const fecha = avance
     ? new Date(avance.advancedAt).toLocaleDateString('es-CO', {
@@ -71,8 +49,12 @@ export default function Certificado({ params }: { params: Promise<{ id: string }
             }}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logo.png" alt="DINAMYT" width={64} height={64} style={{ margin: '0 auto 0.8rem' }} />
-            <p className="eyebrow">Ecosistema DINAMYT · Academy</p>
+            <img
+              src={avance.club.logoUrl ?? '/logo.png'}
+              alt=""
+              style={{ height: 72, maxWidth: 160, objectFit: 'contain', margin: '0 auto 0.8rem' }}
+            />
+            <p className="eyebrow">{avance.club.name}</p>
             <h1 className="display" style={{ fontSize: 'clamp(1.6rem, 5vw, 2.6rem)', margin: '0.6rem 0' }}>
               Certificado de ascenso
             </h1>
@@ -82,10 +64,9 @@ export default function Certificado({ params }: { params: Promise<{ id: string }
               {avance.estudianteNombre ?? 'Practicante DINAMYT'}
             </p>
             <p style={{ margin: '0.9rem auto', maxWidth: 520, lineHeight: 1.6 }}>
-              ascendió al cinturón <strong>{avance.toGradeName}</strong>
+              ascendió a <strong>{avance.toGradeName}</strong>
               {avance.fromGradeName ? <> (desde {avance.fromGradeName})</> : null} en{' '}
-              <strong>{avance.arteNombre}</strong>
-              {avance.federation ? <> — {avance.federation}</> : null}.
+              <strong>{avance.arteNombre}</strong>.
             </p>
             {avance.notes && (
               <p className="muted" style={{ fontSize: '0.9rem', marginBottom: '0.9rem' }}>

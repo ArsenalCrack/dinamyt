@@ -1,12 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import {
-  api,
-  obtenerToken,
-  getArtesAPI,
   getContenidosAPI,
   crearContenidoAPI,
   crearContenidoArchivoAPI,
@@ -14,17 +10,16 @@ import {
   borrarContenidoAPI,
   getEvaluacionesAPI,
   crearEvaluacionAPI,
+  editarEvaluacionAPI,
   borrarEvaluacionAPI,
   getIntentosAPI,
   getEstudiantesAPI,
-  matricularAPI,
-  avanzarGradoAPI,
-  subirCertificadoAPI,
   getAnunciosAPI,
   crearAnuncioAPI,
   borrarAnuncioAPI,
   getFigurasRefAPI,
   subirFiguraRefAPI,
+  editarFiguraRefAPI,
   borrarFiguraRefAPI,
   getIntentosFiguraAPI,
   getHistorialAPI,
@@ -33,7 +28,6 @@ import {
   borrarDelBancoAPI,
   archivoUrl,
   extraerError,
-  colorCinturon,
   type Arte,
   type Contenido,
   type Evaluacion,
@@ -45,8 +39,11 @@ import {
   type EventoHistorial,
   type PreguntaBanco,
 } from '@/lib/api';
-import { getRolEfectivo } from '@/lib/session';
+import { SelectorArte, SinArte, useArtes } from '@/components/Artes';
 import { Avatar } from '@/components/Avatar';
+import { ParaQuien, PorUbicar, SelectorCinturon } from '@/components/Cinturones';
+import { useI18n } from '@/lib/i18n';
+import { TabEstudiantes } from './TabEstudiantes';
 
 type Tab =
   | 'contenidos'
@@ -63,8 +60,29 @@ const TIPOS = [
   { valor: 'imagen', etiqueta: '🖼️ Imagen (URL)' },
 ] as const;
 
+/** Para qué cinturón se publica. `''` es para todos. */
+function CampoCinturon({
+  arte,
+  valor,
+  elegir,
+}: {
+  arte: Arte;
+  valor: string;
+  elegir: (gradeId: string) => void;
+}) {
+  const { t } = useI18n();
+  if (arte.grados.length === 0) return null;
+  return (
+    <div>
+      <label className="muted" style={{ fontSize: '0.78rem' }}>{t('academy.cinturon')}</label>
+      <SelectorCinturon arte={arte} valor={valor} elegir={elegir} style={{ marginTop: '0.25rem' }} />
+    </div>
+  );
+}
+
 // ── Pestaña: Contenidos (RF-ACA-10..13) ──────────────────────────────────────
 function TabContenidos({ arte }: { arte: Arte }) {
+  const { t } = useI18n();
   const [gradoId, setGradoId] = useState(arte.grados[0]?.id ?? '');
   const [lista, setLista] = useState<Contenido[]>([]);
   const [error, setError] = useState('');
@@ -90,16 +108,12 @@ function TabContenidos({ arte }: { arte: Arte }) {
 
   const cargar = useCallback(async () => {
     try {
-      const data = await getContenidosAPI(arte.id, gradoId || undefined);
+      const data = await getContenidosAPI(arte.id);
       setLista(data.contenidos);
     } catch (err) {
       setError(extraerError(err));
     }
-  }, [arte.id, gradoId]);
-
-  useEffect(() => {
-    setGradoId(arte.grados[0]?.id ?? '');
-  }, [arte]);
+  }, [arte.id]);
   useEffect(() => {
     void cargar();
   }, [cargar]);
@@ -149,7 +163,7 @@ function TabContenidos({ arte }: { arte: Arte }) {
     try {
       const body = {
         martialArtId: arte.id,
-        gradeId: gradoId,
+        gradeId: gradoId || null,
         title: titulo,
         description: descripcion || null,
         type: tipo,
@@ -181,6 +195,15 @@ function TabContenidos({ arte }: { arte: Arte }) {
     }
   }
 
+  async function mover(id: string, gradeId: string | null) {
+    try {
+      await editarContenidoAPI(id, { gradeId });
+      await cargar();
+    } catch (err) {
+      setError(extraerError(err));
+    }
+  }
+
   function editar(u: Contenido) {
     setEditando(u.id);
     setTitulo(u.title);
@@ -192,21 +215,19 @@ function TabContenidos({ arte }: { arte: Arte }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  const cinturon = arte.grados.find((g) => g.id === gradoId)?.name ?? t('cinturon.todos');
+  const unidades = lista.filter((u) => u.gradeId === (gradoId || null));
+
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
+      <PorUbicar arte={arte} cosas={lista.map((u) => ({ ...u, nombre: u.title }))} mover={mover} />
+
       <form onSubmit={guardar} className="card" style={{ padding: '1.1rem 1.25rem' }}>
         <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>
           {editando ? 'Editar unidad' : 'Publicar unidad de contenido'}
         </h3>
         <div style={{ display: 'grid', gap: '0.7rem', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-          <div>
-            <label className="muted" style={{ fontSize: '0.78rem' }}>Grado</label>
-            <select value={gradoId} onChange={(e) => setGradoId(e.target.value)} style={{ marginTop: '0.25rem' }}>
-              {arte.grados.map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
-              ))}
-            </select>
-          </div>
+          <CampoCinturon arte={arte} valor={gradoId} elegir={setGradoId} />
           <div>
             <label className="muted" style={{ fontSize: '0.78rem' }}>Tipo</label>
             <select
@@ -214,8 +235,8 @@ function TabContenidos({ arte }: { arte: Arte }) {
               onChange={(e) => setTipo(e.target.value as Contenido['type'])}
               style={{ marginTop: '0.25rem' }}
             >
-              {TIPOS.map((t) => (
-                <option key={t.valor} value={t.valor}>{t.etiqueta}</option>
+              {TIPOS.map(({ valor, etiqueta }) => (
+                <option key={valor} value={valor}>{etiqueta}</option>
               ))}
             </select>
           </div>
@@ -299,10 +320,11 @@ function TabContenidos({ arte }: { arte: Arte }) {
 
       <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
         <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>
-          Unidades del grado {arte.grados.find((g) => g.id === gradoId)?.name ?? ''}
+          {t('maestro.unidades')}
+          {arte.grados.length > 0 && ` · ${cinturon}`}
         </h3>
-        {lista.length === 0 ? (
-          <p className="muted" style={{ fontSize: '0.85rem' }}>Sin unidades en este grado.</p>
+        {unidades.length === 0 ? (
+          <p className="muted" style={{ fontSize: '0.85rem' }}>{t('aprender.vacio')}</p>
         ) : (
           <div className="tabla-scroll">
             <table>
@@ -315,7 +337,7 @@ function TabContenidos({ arte }: { arte: Arte }) {
                 </tr>
               </thead>
               <tbody>
-                {lista.map((u) => (
+                {unidades.map((u) => (
                   <tr key={u.id}>
                     <td className="mono">{u.orderIndex}</td>
                     <td>{u.title}</td>
@@ -375,10 +397,8 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
   }, [arte.id]);
 
   useEffect(() => {
-    setGradoId(arte.grados[0]?.id ?? '');
-    setIntentosDe(null);
     void cargar();
-  }, [arte, cargar]);
+  }, [cargar]);
 
   function agregarPregunta(
     type: PreguntaForm['type'],
@@ -413,7 +433,7 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
     try {
       await crearEvaluacionAPI({
         martialArtId: arte.id,
-        gradeId: gradoId,
+        gradeId: gradoId || null,
         title: titulo,
         description: descripcion || null,
         kind: tipo,
@@ -456,10 +476,19 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
     }
   }
 
-  const nombreGrado = (id: string) => arte.grados.find((g) => g.id === id)?.name ?? '';
+  async function mover(id: string, gradeId: string | null) {
+    try {
+      await editarEvaluacionAPI(id, { gradeId });
+      await cargar();
+    } catch (err) {
+      setError(extraerError(err));
+    }
+  }
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
+      <PorUbicar arte={arte} cosas={lista.map((e) => ({ ...e, nombre: e.title }))} mover={mover} />
+
       {!creando ? (
         <button className="btn btn-gold" style={{ justifySelf: 'start' }} onClick={() => setCreando(true)}>
           ＋ Nueva evaluación
@@ -489,14 +518,7 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
                 style={{ marginTop: '0.25rem' }}
               />
             </div>
-            <div>
-              <label className="muted" style={{ fontSize: '0.78rem' }}>Grado</label>
-              <select value={gradoId} onChange={(e) => setGradoId(e.target.value)} style={{ marginTop: '0.25rem' }}>
-                {arte.grados.map((g) => (
-                  <option key={g.id} value={g.id}>{g.name}</option>
-                ))}
-              </select>
-            </div>
+            <CampoCinturon arte={arte} valor={gradoId} elegir={setGradoId} />
             <div>
               <label className="muted" style={{ fontSize: '0.78rem' }}>Intentos máximos</label>
               <input
@@ -785,7 +807,7 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
         {lista.map((e) => (
           <div key={e.id} className="card" style={{ padding: '1rem 1.2rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <span className="badge badge-gold">{nombreGrado(e.gradeId)}</span>
+              <ParaQuien arte={arte} de={e} />
               <span style={{ fontWeight: 600 }}>{e.title}</span>
               <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 {(e.porRevisar ?? 0) > 0 && (
@@ -850,245 +872,6 @@ function TabEvaluaciones({ arte }: { arte: Arte }) {
   );
 }
 
-// ── Pestaña: Estudiantes (RF-ACA-23/25) ──────────────────────────────────────
-function TabEstudiantes({ arte }: { arte: Arte }) {
-  const [filas, setFilas] = useState<EstudiantePanel[]>([]);
-  const [filtroGrado, setFiltroGrado] = useState('');
-  const [email, setEmail] = useState('');
-  const [gradoInicial, setGradoInicial] = useState('');
-  const [error, setError] = useState('');
-  const [ok, setOk] = useState('');
-  // Subida de certificado oficial.
-  const certInputRef = useRef<HTMLInputElement>(null);
-  const [certTarget, setCertTarget] = useState<string | null>(null);
-  const [subiendoCert, setSubiendoCert] = useState(false);
-
-  const cargar = useCallback(async () => {
-    try {
-      setFilas(await getEstudiantesAPI(arte.id, filtroGrado || undefined));
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }, [arte.id, filtroGrado]);
-
-  useEffect(() => {
-    setFiltroGrado('');
-    setGradoInicial('');
-  }, [arte]);
-  useEffect(() => {
-    void cargar();
-  }, [cargar]);
-
-  async function matricular(e: FormEvent) {
-    e.preventDefault();
-    setError('');
-    setOk('');
-    try {
-      await matricularAPI({
-        martialArtId: arte.id,
-        email,
-        gradeId: gradoInicial || undefined,
-      });
-      setOk(`Estudiante matriculado.`);
-      setEmail('');
-      await cargar();
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  async function avanzar(fila: EstudiantePanel) {
-    const notas = prompt(
-      `Certificar avance de grado de ${fila.fullName ?? fila.email ?? 'estudiante'} (actualmente ${fila.gradoNombre}). Notas del examen (opcional):`,
-    );
-    if (notas === null) return;
-    setError('');
-    try {
-      const res = await avanzarGradoAPI(fila.id, notas || undefined);
-      setOk('Avance certificado. Puedes subir el certificado oficial.');
-      await cargar();
-      // Ofrecer subir certificado inmediatamente después del avance.
-      if (res.avance?.id) {
-        setCertTarget(res.avance.id);
-        certInputRef.current?.click();
-      }
-    } catch (err) {
-      setError(extraerError(err));
-    }
-  }
-
-  /** Dispara la selección de archivo para un avance específico. */
-  function iniciarSubidaCert(avanceId: string) {
-    setCertTarget(avanceId);
-    certInputRef.current?.click();
-  }
-
-  /** Sube el archivo seleccionado al endpoint de certificado. */
-  async function handleCertFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file || !certTarget) return;
-    setSubiendoCert(true);
-    setError('');
-    try {
-      await subirCertificadoAPI(certTarget, file);
-      setOk('✅ Certificado oficial subido correctamente.');
-    } catch (err) {
-      setError(extraerError(err));
-    } finally {
-      setSubiendoCert(false);
-      setCertTarget(null);
-      e.target.value = '';
-    }
-  }
-
-  return (
-    <div style={{ display: 'grid', gap: '1rem' }}>
-      {/* Input oculto para subir certificado oficial (PDF o imagen). */}
-      <input
-        ref={certInputRef}
-        type="file"
-        accept=".pdf,.jpg,.jpeg,.png,.webp"
-        style={{ display: 'none' }}
-        onChange={handleCertFile}
-      />
-      <form onSubmit={matricular} className="card" style={{ padding: '1.1rem 1.25rem' }}>
-        <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>Matricular estudiante</h3>
-        <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
-          <input
-            type="email"
-            placeholder="correo@delestudiante.com"
-            maxLength={160}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            style={{ flex: 2, minWidth: 200 }}
-          />
-          <select
-            value={gradoInicial}
-            onChange={(e) => setGradoInicial(e.target.value)}
-            style={{ flex: 1, minWidth: 140 }}
-          >
-            <option value="">Grado inicial: {arte.grados[0]?.name ?? '—'}</option>
-            {arte.grados.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-          <button className="btn btn-gold" type="submit">Matricular</button>
-        </div>
-        <p className="muted" style={{ fontSize: '0.75rem', marginTop: '0.5rem' }}>
-          La persona debe haber entrado a Academy al menos una vez con su cuenta del
-          ecosistema.
-        </p>
-        {error && <p className="msg-error" style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>{error}</p>}
-        {ok && <p className="msg-ok" style={{ marginTop: '0.5rem', fontSize: '0.85rem' }}>{ok}</p>}
-      </form>
-
-      <div className="card" style={{ padding: '1.1rem 1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', flexWrap: 'wrap', marginBottom: '0.7rem' }}>
-          <h3 className="eyebrow">Seguimiento grupal</h3>
-          <select
-            value={filtroGrado}
-            onChange={(e) => setFiltroGrado(e.target.value)}
-            style={{ maxWidth: 200, marginLeft: 'auto' }}
-          >
-            <option value="">Todos los grados</option>
-            {arte.grados.map((g) => (
-              <option key={g.id} value={g.id}>{g.name}</option>
-            ))}
-          </select>
-        </div>
-        {filas.length === 0 ? (
-          <p className="muted" style={{ fontSize: '0.85rem' }}>Sin estudiantes matriculados.</p>
-        ) : (
-          <div className="tabla-scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Estudiante</th>
-                  <th>Grado</th>
-                  <th>Material visto</th>
-                  <th>Evaluaciones</th>
-                  <th>Último avance</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {filas.map((f) => (
-                  <tr key={f.id}>
-                    <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <Avatar src={f.avatarUrl} nombre={f.fullName ?? f.email ?? '?'} size={30} />
-                        <span>
-                          {f.fullName ?? '—'}
-                          <span className="muted" style={{ display: 'block', fontSize: '0.75rem' }}>{f.email}</span>
-                        </span>
-                      </span>
-                    </td>
-                    <td>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <span
-                          aria-hidden
-                          style={{
-                            width: 18,
-                            height: 8,
-                            borderRadius: 2,
-                            background: colorCinturon(f.gradoNombre),
-                            border: '1px solid var(--border-strong)',
-                          }}
-                        />
-                        {f.gradoNombre}
-                      </span>
-                    </td>
-                    <td className="mono">{f.progresoContenido.pct}%</td>
-                    <td className="mono">{f.evaluacionesCompletadas}</td>
-                    <td className="mono" style={{ fontSize: '0.8rem' }}>
-                      {f.ultimoAvance ? new Date(f.ultimoAvance).toLocaleDateString('es-CO') : '—'}
-                    </td>
-                    <td style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                      <button className="btn btn-gold btn-sm" onClick={() => void avanzar(f)}>
-                        ⬆ Avanzar
-                      </button>
-                      {f.ultimoAvance && (
-                        <button
-                          className="btn btn-outline btn-sm"
-                          disabled={subiendoCert}
-                          onClick={() => {
-                            // El certificado se adjunta al ÚLTIMO avance del
-                            // estudiante: se busca su id en la bitácora.
-                            api.get(`/historial`, {
-                              params: {
-                                martialArtId: arte.id,
-                                studentUserId: f.studentUserId,
-                                type: 'avance_grado',
-                              },
-                            })
-                              .then((res) => {
-                                const eventos = res.data as { refId?: string }[];
-                                const ultimo = eventos.find((ev) => ev.refId);
-                                if (ultimo?.refId) {
-                                  iniciarSubidaCert(ultimo.refId);
-                                } else {
-                                  setError('No se encontró el avance para subir el certificado.');
-                                }
-                              })
-                              .catch(() => setError('Error al buscar el avance.'));
-                          }}
-                        >
-                          📄 {subiendoCert ? 'Subiendo…' : 'Certificado'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ── Pestaña: Anuncios ────────────────────────────────────────────────────────
 function TabAnuncios({ arte }: { arte: Arte }) {
   const [lista, setLista] = useState<Anuncio[]>([]);
@@ -1106,9 +889,8 @@ function TabAnuncios({ arte }: { arte: Arte }) {
     }
   }, [arte.id]);
   useEffect(() => {
-    setGradoId('');
     void cargar();
-  }, [arte, cargar]);
+  }, [cargar]);
 
   async function publicar(e: FormEvent) {
     e.preventDefault();
@@ -1143,12 +925,12 @@ function TabAnuncios({ arte }: { arte: Arte }) {
             required
             style={{ flex: 2, minWidth: 220 }}
           />
-          <select value={gradoId} onChange={(e) => setGradoId(e.target.value)} style={{ flex: 1, minWidth: 160 }}>
-            <option value="">Para toda el arte</option>
-            {arte.grados.map((g) => (
-              <option key={g.id} value={g.id}>Solo cinturón {g.name}</option>
-            ))}
-          </select>
+          <SelectorCinturon
+            arte={arte}
+            valor={gradoId}
+            elegir={setGradoId}
+            style={{ flex: 1, minWidth: 160 }}
+          />
         </div>
         <textarea
           rows={3}
@@ -1167,11 +949,7 @@ function TabAnuncios({ arte }: { arte: Arte }) {
           <div key={a.id} className="card" style={{ padding: '0.9rem 1.1rem' }}>
             <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 600 }}>📣 {a.title}</span>
-              {a.gradeId && (
-                <span className="badge badge-gold">
-                  {arte.grados.find((g) => g.id === a.gradeId)?.name ?? 'grado'}
-                </span>
-              )}
+              <ParaQuien arte={arte} de={a} />
               <span className="muted mono" style={{ fontSize: '0.72rem' }}>
                 {new Date(a.createdAt).toLocaleDateString('es-CO')}
               </span>
@@ -1197,6 +975,7 @@ function TabAnuncios({ arte }: { arte: Arte }) {
 
 // ── Pestaña: Figuras (referencias del maestro + intentos recientes) ─────────
 function TabFiguras({ arte }: { arte: Arte }) {
+  const { t } = useI18n();
   const [refs, setRefs] = useState<FiguraRef[]>([]);
   const [intentos, setIntentos] = useState<IntentoFigura[]>([]);
   const [nombre, setNombre] = useState('');
@@ -1216,9 +995,17 @@ function TabFiguras({ arte }: { arte: Arte }) {
     }
   }, [arte.id]);
   useEffect(() => {
-    setGradoId(arte.grados[0]?.id ?? '');
     void cargar();
-  }, [arte, cargar]);
+  }, [cargar]);
+
+  async function mover(id: string, gradeId: string | null) {
+    try {
+      await editarFiguraRefAPI(id, { gradeId });
+      await cargar();
+    } catch (err) {
+      setError(extraerError(err));
+    }
+  }
 
   async function subir(e: FormEvent) {
     e.preventDefault();
@@ -1251,13 +1038,14 @@ function TabFiguras({ arte }: { arte: Arte }) {
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
+      <PorUbicar arte={arte} cosas={refs.map((f) => ({ ...f, nombre: f.name }))} mover={mover} />
+
       <form onSubmit={subir} className="card" style={{ padding: '1.1rem 1.25rem' }}>
         <h3 className="eyebrow" style={{ marginBottom: '0.7rem' }}>Subir figura de referencia</h3>
         <p className="muted" style={{ fontSize: '0.78rem', marginBottom: '0.7rem' }}>
           Graba la ejecución correcta con el cuerpo completo visible y buena luz: el
           sistema extrae la pose una sola vez y luego compara a cada estudiante contra
-          ella. Los del programa oficial están en
-          «D:\hapkido\Programa Cambio de Cinturones - Alfa y Omega».
+          ella.
         </p>
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '0.6rem' }}>
           <input
@@ -1268,11 +1056,12 @@ function TabFiguras({ arte }: { arte: Arte }) {
             required
             style={{ flex: 2, minWidth: 200 }}
           />
-          <select value={gradoId} onChange={(e) => setGradoId(e.target.value)} style={{ flex: 1, minWidth: 150 }}>
-            {arte.grados.map((g) => (
-              <option key={g.id} value={g.id}>Cinturón {g.name}</option>
-            ))}
-          </select>
+          <SelectorCinturon
+            arte={arte}
+            valor={gradoId}
+            elegir={setGradoId}
+            style={{ flex: 1, minWidth: 150 }}
+          />
         </div>
         <input
           placeholder="Descripción (opcional)"
@@ -1304,7 +1093,7 @@ function TabFiguras({ arte }: { arte: Arte }) {
               <thead>
                 <tr>
                   <th>Figura</th>
-                  <th>Grado</th>
+                  <th>{t('academy.cinturon')}</th>
                   <th>Detección</th>
                   <th></th>
                 </tr>
@@ -1324,7 +1113,7 @@ function TabFiguras({ arte }: { arte: Arte }) {
                         ver video ↗
                       </a>
                     </td>
-                    <td>{arte.grados.find((g) => g.id === f.gradeId)?.name ?? '—'}</td>
+                    <td>{f.gradoNombre ?? (arte.grados.length > 0 ? t('cinturon.todos') : '—')}</td>
                     <td className="mono">{f.detectionRate ?? '—'}%</td>
                     <td>
                       <button
@@ -1436,10 +1225,8 @@ function TabHistorial({ arte }: { arte: Arte }) {
   }, [arte.id, filtroEstudiante, filtroTipo]);
 
   useEffect(() => {
-    setFiltroEstudiante('');
-    setFiltroTipo('entrega');
-    getEstudiantesAPI(arte.id).then(setEstudiantes).catch(() => setEstudiantes([]));
-  }, [arte]);
+    getEstudiantesAPI(arte.id).then(setEstudiantes, () => undefined);
+  }, [arte.id]);
   useEffect(() => {
     void cargar();
   }, [cargar]);
@@ -1540,66 +1327,26 @@ function TabHistorial({ arte }: { arte: Arte }) {
 
 // ── Página ────────────────────────────────────────────────────────────────────
 export default function Maestro() {
-  const router = useRouter();
-  const [rol, setRol] = useState<string | null>(null);
-  const [artes, setArtes] = useState<Arte[]>([]);
-  const [arteSel, setArteSel] = useState<Arte | null>(null);
+  const { artes, arte, elegir, error, sinArte } = useArtes();
   const [tab, setTab] = useState<Tab>('contenidos');
-  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
-    void (async () => {
-      const r = await getRolEfectivo();
-      setRol(r);
-      if (r !== 'teacher' && r !== 'admin') {
-        router.replace('/aprender');
-        return;
-      }
-      try {
-        const lista = (await getArtesAPI()).filter((a) => a.asignada);
-        setArtes(lista);
-        setArteSel(lista[0] ?? null);
-      } catch (err) {
-        setError(extraerError(err));
-      }
-    })();
-  }, [router]);
-
-  if (rol !== 'teacher' && rol !== 'admin') return null;
+    // Desde el tablero, para ponerle arte a quien no tiene.
+    if (window.location.hash === '#estudiantes') setTab('estudiantes');
+  }, []);
 
   return (
     <main style={{ maxWidth: 980, margin: '0 auto', padding: '1.5rem 1rem 3rem' }}>
       <p className="eyebrow" style={{ marginBottom: '0.3rem' }}>Gestión académica</p>
       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <h1 className="display" style={{ fontSize: '1.7rem' }}>Panel del maestro</h1>
-        {artes.length > 1 && (
-          <select
-            value={arteSel?.id ?? ''}
-            onChange={(e) => setArteSel(artes.find((a) => a.id === e.target.value) ?? null)}
-            style={{ maxWidth: 240 }}
-          >
-            {artes.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
-        )}
+        <SelectorArte {...{ artes, arte, elegir }} />
       </div>
 
       {error && <p className="msg-error" style={{ marginBottom: '1rem' }}>{error}</p>}
-      {!arteSel && !error && (
-        <div className="card" style={{ padding: '1.25rem' }}>
-          <p className="muted">
-            No tienes artes marciales asignadas todavía. Pide al administrador que te
-            asigne una (RF-ACA-09).
-          </p>
-        </div>
-      )}
+      {sinArte && <SinArte />}
 
-      {arteSel && (
+      {arte && (
         <>
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1.1rem' }}>
             {(
@@ -1611,22 +1358,23 @@ export default function Maestro() {
                 ['figuras', 'Figuras'],
                 ['historial', 'Historial'],
               ] as [Tab, string][]
-            ).map(([t, etiqueta]) => (
+            ).map(([valor, etiqueta]) => (
               <button
-                key={t}
-                className={tab === t ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
-                onClick={() => setTab(t)}
+                key={valor}
+                className={tab === valor ? 'btn btn-gold btn-sm' : 'btn btn-outline btn-sm'}
+                onClick={() => setTab(valor)}
               >
                 {etiqueta}
               </button>
             ))}
           </div>
-          {tab === 'contenidos' && <TabContenidos arte={arteSel} />}
-          {tab === 'evaluaciones' && <TabEvaluaciones arte={arteSel} />}
-          {tab === 'estudiantes' && <TabEstudiantes arte={arteSel} />}
-          {tab === 'anuncios' && <TabAnuncios arte={arteSel} />}
-          {tab === 'figuras' && <TabFiguras arte={arteSel} />}
-          {tab === 'historial' && <TabHistorial arte={arteSel} />}
+          {/* Con `key`, al cambiar de arte cada pestaña empieza de cero. */}
+          {tab === 'contenidos' && <TabContenidos key={arte.id} arte={arte} />}
+          {tab === 'evaluaciones' && <TabEvaluaciones key={arte.id} arte={arte} />}
+          {tab === 'estudiantes' && <TabEstudiantes key={arte.id} arte={arte} />}
+          {tab === 'anuncios' && <TabAnuncios key={arte.id} arte={arte} />}
+          {tab === 'figuras' && <TabFiguras key={arte.id} arte={arte} />}
+          {tab === 'historial' && <TabHistorial key={arte.id} arte={arte} />}
         </>
       )}
     </main>

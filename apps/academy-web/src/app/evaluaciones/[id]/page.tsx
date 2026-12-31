@@ -1,11 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState, use, type FormEvent } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import axios from 'axios';
 import {
-  obtenerToken,
   getEvaluacionAPI,
   rendirAPI,
   subirEvidenciaAPI,
@@ -48,7 +46,6 @@ export default function RendirEvaluacion({
   params: Promise<{ id: string }>;
 }) {
   const { id } = use(params);
-  const router = useRouter();
   const [evaluacion, setEvaluacion] = useState<(Evaluacion & { preguntas: Pregunta[] }) | null>(null);
   const [respuestas, setRespuestas] = useState<Record<string, string>>({});
   const [resultado, setResultado] = useState<(Intento & { mensaje: string }) | null>(null);
@@ -81,10 +78,6 @@ export default function RendirEvaluacion({
   }
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
     getEvaluacionAPI(id)
       .then((ev) => {
         setEvaluacion(ev);
@@ -109,7 +102,7 @@ export default function RendirEvaluacion({
         listoParaGuardar.current = true;
       })
       .catch((err) => setError(extraerError(err)));
-  }, [id, router]);
+  }, [id]);
 
   // Autoguardado del borrador en cada cambio (localStorage, best-effort).
   useEffect(() => {

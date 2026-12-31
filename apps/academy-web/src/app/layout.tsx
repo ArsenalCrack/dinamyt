@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Archivo, Instrument_Sans, IBM_Plex_Mono } from 'next/font/google';
 import './globals.css';
-import { NavBar } from '@/components/NavBar';
+import { PorteroAcademy } from '@/components/PorteroAcademy';
 import { PwaRegister } from '@/components/PwaRegister';
 import { VigilanteDeSesion } from '@/components/VigilanteDeSesion';
 import { AplicarApariencia } from '@/components/AplicarApariencia';
@@ -61,11 +61,9 @@ export default function RootLayout({
               dentro del pase, así que no hace falta preguntarle nada al
               ecosystem para pintar bien. */}
           <AplicarApariencia />
-          {/* Barra global: enlaces por rol + hamburguesa en móvil (se oculta
-              sola en /login). */}
           <PwaRegister />
-          <NavBar />
-          {children}
+          {/* La puerta: con sesión, la barra y la pantalla; sin ella, el login. */}
+          <PorteroAcademy>{children}</PorteroAcademy>
           {/* El reloj de inactividad. Va en el layout para que corra en todas
               las pantallas: una sesión abandonada no se cierra sola solo en
               las que alguien se acordó de ponerlo. */}

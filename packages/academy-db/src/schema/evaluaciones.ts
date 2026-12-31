@@ -6,10 +6,12 @@ import {
   integer,
   decimal,
   timestamp,
+  index,
   uniqueIndex,
   jsonb,
 } from 'drizzle-orm/pg-core';
 import { aca, tipoPreguntaEnum, estadoIntentoEnum, tipoEvaluacionEnum } from './_schema';
+import { clubs } from './clubes';
 import { martialArts, grades } from './artes';
 
 // ── Evaluaciones por grado (RF-ACA-16..21) ───────────────────────────────────
@@ -18,30 +20,36 @@ import { martialArts, grades } from './artes';
  *  automática) y/o de evidencia multimedia (calificación manual). La nota
  *  final es la suma ponderada: `mcWeight`% opción múltiple, el resto evidencias
  *  (RF-ACA-21). Si solo hay un tipo de pregunta, esa parte vale 100%. */
-export const evaluations = aca.table('evaluations', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  martialArtId: uuid('martial_art_id')
-    .notNull()
-    .references(() => martialArts.id),
-  gradeId: uuid('grade_id')
-    .notNull()
-    .references(() => grades.id),
-  title: varchar('title', { length: 160 }).notNull(),
-  description: text('description'),
-  /** Cuestionario / tarea / actividad (etiqueta pedagógica). */
-  kind: tipoEvaluacionEnum('kind').notNull().default('cuestionario'),
-  maxAttempts: integer('max_attempts').notNull().default(1),
-  /** Desde cuándo está disponible (RF-ACA-16); null = ya disponible. */
-  availableFrom: timestamp('available_from'),
-  /** Fecha límite de entrega; null = sin vencimiento. */
-  dueAt: timestamp('due_at'),
-  /** Peso (0-100) del bloque de opción múltiple en la nota final. */
-  mcWeight: integer('mc_weight').notNull().default(50),
-  createdByUserId: uuid('created_by_user_id').notNull(),
-  isDeleted: boolean('is_deleted').notNull().default(false),
-  createdAt: timestamp('created_at').defaultNow(),
-  updatedAt: timestamp('updated_at').defaultNow(),
-});
+export const evaluations = aca.table(
+  'evaluations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    clubId: uuid('club_id')
+      .notNull()
+      .references(() => clubs.id),
+    martialArtId: uuid('martial_art_id')
+      .notNull()
+      .references(() => martialArts.id),
+    /** Vacío: para todos los cinturones. */
+    gradeId: uuid('grade_id').references(() => grades.id),
+    title: varchar('title', { length: 160 }).notNull(),
+    description: text('description'),
+    /** Cuestionario / tarea / actividad (etiqueta pedagógica). */
+    kind: tipoEvaluacionEnum('kind').notNull().default('cuestionario'),
+    maxAttempts: integer('max_attempts').notNull().default(1),
+    /** Desde cuándo está disponible (RF-ACA-16); null = ya disponible. */
+    availableFrom: timestamp('available_from'),
+    /** Fecha límite de entrega; null = sin vencimiento. */
+    dueAt: timestamp('due_at'),
+    /** Peso (0-100) del bloque de opción múltiple en la nota final. */
+    mcWeight: integer('mc_weight').notNull().default(50),
+    createdByUserId: uuid('created_by_user_id').notNull(),
+    isDeleted: boolean('is_deleted').notNull().default(false),
+    createdAt: timestamp('created_at').defaultNow(),
+    updatedAt: timestamp('updated_at').defaultNow(),
+  },
+  (t) => [index('ix_evaluation_club').on(t.clubId, t.martialArtId)],
+);
 
 /** Pregunta de una evaluación. `points` pondera dentro de su bloque. */
 export const questions = aca.table('questions', {

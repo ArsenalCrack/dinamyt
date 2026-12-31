@@ -1,48 +1,22 @@
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
-import { announcements } from '@dinamyt/academy-db';
+import { desc, eq, getTableColumns } from 'drizzle-orm';
+import { announcements, grades } from '@dinamyt/academy-db';
 import { requireAcademy } from '../plugins/auth';
-import { esMaestroDe } from '../lib/users';
-import { esUuid, matriculaDe, gradosAccesibles } from '../lib/enrollments';
+import { destino, loVisible, publicadoParaEditar } from '../lib/publicar';
 import { notificar, estudiantesDe } from '../lib/notify';
 
 /** Anuncios del maestro por arte marcial (o grado concreto). */
 export async function announcementsRoutes(app: FastifyInstance) {
   // ── GET /announcements?martialArtId= — según el rol ───────────────────────
-  app.get('/announcements', { preHandler: requireAcademy() }, async (req, reply) => {
+  app.get('/announcements', { preHandler: requireAcademy() }, async (req) => {
     const { martialArtId } = req.query as { martialArtId?: string };
-    if (!esUuid(martialArtId)) {
-      return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-    }
     const db = req.server.db;
-    const base = and(
-      eq(announcements.martialArtId, martialArtId),
-      eq(announcements.isDeleted, false),
-    );
-
-    if (req.academy!.rol === 'student') {
-      const mat = await matriculaDe(db, req.user!.sub, martialArtId);
-      if (!mat) return [];
-      const accesibles = await gradosAccesibles(db, martialArtId, mat.gradoActual.orderIndex);
-      return db
-        .select()
-        .from(announcements)
-        .where(
-          and(
-            base,
-            or(
-              isNull(announcements.gradeId),
-              inArray(announcements.gradeId, accesibles.map((g) => g.id)),
-            ),
-          ),
-        )
-        .orderBy(desc(announcements.createdAt))
-        .limit(20);
-    }
+    const { visible } = await loVisible(db, req.academy!, announcements, martialArtId);
     return db
-      .select()
+      .select({ ...getTableColumns(announcements), gradoNombre: grades.name })
       .from(announcements)
-      .where(base)
+      .leftJoin(grades, eq(grades.id, announcements.gradeId))
+      .where(visible)
       .orderBy(desc(announcements.createdAt))
       .limit(50);
   });
@@ -58,39 +32,38 @@ export async function announcementsRoutes(app: FastifyInstance) {
         title: string;
         body?: string;
       };
-      if (!esUuid(body.martialArtId)) {
-        return reply.code(422).send({ error: 'martialArtId es obligatorio.' });
-      }
       if (!body.title?.trim()) {
         return reply.code(422).send({ error: 'El anuncio necesita un título.' });
       }
       const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, body.martialArtId))) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      const { arte, gradeId } = await destino(
+        db,
+        quien,
+        body.martialArtId,
+        body.gradeId ?? null,
+      );
       const [anuncio] = await db
         .insert(announcements)
         .values({
-          martialArtId: body.martialArtId,
-          gradeId: body.gradeId && esUuid(body.gradeId) ? body.gradeId : null,
+          clubId: quien.club.id,
+          martialArtId: arte.id,
+          gradeId,
           title: body.title.trim(),
           body: body.body ?? null,
-          createdByUserId: req.user!.sub,
-          createdByName: req.user!.fullName ?? null,
+          createdByUserId: quien.sub,
+          createdByName: quien.usuario.fullName,
         })
         .returning();
 
       // Aviso a los estudiantes del grado (o de toda el arte).
-      await notificar(
-        db,
-        await estudiantesDe(db, body.martialArtId, anuncio.gradeId),
-        {
-          type: 'anuncio',
-          title: `📣 ${anuncio.title}`,
-          body: anuncio.body,
-          link: '/tablero',
-        },
-      );
+      const para = await estudiantesDe(db, quien.club.id, arte, gradeId);
+      await notificar(db, quien.club.id, para, {
+        type: 'anuncio',
+        title: `📣 ${anuncio.title}`,
+        body: anuncio.body,
+        link: '/tablero',
+      });
       return reply.code(201).send(anuncio);
     },
   );
@@ -99,21 +72,11 @@ export async function announcementsRoutes(app: FastifyInstance) {
   app.delete(
     '/announcements/:id',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [existente] = await db
-        .select()
-        .from(announcements)
-        .where(and(eq(announcements.id, id), eq(announcements.isDeleted, false)))
-        .limit(1);
-      if (!existente) return reply.code(404).send({ error: 'Anuncio no encontrado.' });
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, existente.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      await publicadoParaEditar(db, quien, announcements, id);
       await db
         .update(announcements)
         .set({ isDeleted: true })

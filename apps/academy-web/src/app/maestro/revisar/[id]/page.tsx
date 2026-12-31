@@ -1,11 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { use } from 'react';
 import Link from 'next/link';
 import {
-  obtenerToken,
   getIntentoAPI,
   calificarAPI,
   extraerError,
@@ -17,6 +15,7 @@ import {
   type Respuesta,
   type Evaluacion,
 } from '@/lib/api';
+import { useI18n } from '@/lib/i18n';
 
 type Detalle = Intento & {
   evaluacion: Evaluacion;
@@ -28,7 +27,7 @@ type Detalle = Intento & {
  *  nota por pregunta y deja retroalimentación escrita. */
 export default function Revisar({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  const router = useRouter();
+  const { t } = useI18n();
   const [detalle, setDetalle] = useState<Detalle | null>(null);
   const [notas, setNotas] = useState<Record<string, { score: string; feedback: string }>>({});
   /** Rúbricas: puntaje por criterio, por respuesta (answerId → números). */
@@ -55,12 +54,8 @@ export default function Revisar({ params }: { params: Promise<{ id: string }> })
   }, [id]);
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
     void cargar();
-  }, [router, cargar]);
+  }, [cargar]);
 
   async function guardar() {
     if (!detalle) return;
@@ -131,7 +126,9 @@ export default function Revisar({ params }: { params: Promise<{ id: string }> })
           <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
             <span className="badge">Intento #{detalle.attemptNumber}</span>
             {detalle.gradeNameSnapshot && (
-              <span className="badge badge-gold">Rendido con cinturón {detalle.gradeNameSnapshot}</span>
+              <span className="badge badge-gold">
+                {t('academy.cinturon')}: {detalle.gradeNameSnapshot}
+              </span>
             )}
             {detalle.mcScore !== null && (
               <span className="badge mono">MC: {parseFloat(detalle.mcScore)}/100</span>

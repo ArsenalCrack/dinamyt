@@ -6,24 +6,22 @@ import {
   timestamp,
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
-import { aca, rolAcademyEnum, estadoSolicitudEnum } from './_schema';
+import { aca } from './_schema';
+import { clubs } from './clubes';
 import { martialArts, grades } from './artes';
 
-// ── Usuarios locales, matrícula y avance de grado ────────────────────────────
+// ── Personas, matrícula y avance de grado ────────────────────────────────────
 
-/** Espejo local del usuario del ecosistema (RF-ACA-05/26): sincroniza nombre y
- *  correo sin duplicar la identidad. `localRole` (si existe) prevalece sobre el
- *  `role_academy` del token; `suspended`/`deletedAt` solo afectan a Academy. */
+/** Espejo de la persona del ecosistema (RF-ACA-05/26). Lo que es en cada club
+ *  está en `club_members`. */
 export const academyUsers = aca.table(
   'academy_users',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     /** UUID de la persona en el ecosistema (sin FK entre bases). */
     ecosystemUserId: uuid('ecosystem_user_id').notNull(),
-    fullName: varchar('full_name', { length: 160 }),
-    email: varchar('email', { length: 160 }),
-    localRole: rolAcademyEnum('local_role'),
-    /** Foto de perfil (data-URL comprimida), sincronizada del ecosystem. */
+    fullName: varchar('full_name', { length: 200 }),
+    email: varchar('email', { length: 200 }),
     avatarUrl: text('avatar_url'),
     /**
      * Zona horaria IANA de la persona, espejada del token del ecosystem.
@@ -34,32 +32,37 @@ export const academyUsers = aca.table(
      * hora buena: salían con la del VPS para todo el mundo.
      */
     timezone: varchar('timezone', { length: 64 }),
-    suspended: boolean('suspended').notNull().default(false),
-    /** Soft delete local (RNF-ACA-06): no toca la cuenta del ecosistema. */
-    deletedAt: timestamp('deleted_at'),
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
   },
   (t) => [uniqueIndex('uq_academy_user').on(t.ecosystemUserId)],
 );
 
-/** Matrícula de un estudiante en un arte marcial, con su grado ACTUAL.
- *  El estudiante accede al contenido de su grado y los anteriores (RF-ACA-14). */
+/** Un alumno en un arte de un club. Nace, cambia de cinturón y se apaga con lo
+ *  que diga el portal. Ve el material de su cinturón y de los anteriores
+ *  (RF-ACA-14). */
 export const enrollments = aca.table(
   'enrollments',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    clubId: uuid('club_id')
+      .notNull()
+      .references(() => clubs.id),
     studentUserId: uuid('student_user_id').notNull(),
     martialArtId: uuid('martial_art_id')
       .notNull()
       .references(() => martialArts.id),
-    currentGradeId: uuid('current_grade_id')
-      .notNull()
-      .references(() => grades.id),
+    /** Su cinturón en la lista que usa el club. Vacío: no tiene ninguno, o el
+     *  que tiene no está en esa lista; `beltName` dice cuál de las dos. */
+    currentGradeId: uuid('current_grade_id').references(() => grades.id),
+    /** Cómo se llama su cinturón en el portal. Vacío: no tiene. */
+    beltName: varchar('belt_name', { length: 80 }),
+    /** `false`: ya no lo entrena en este club. Su historia se conserva. */
+    isActive: boolean('is_active').notNull().default(true),
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
   },
-  (t) => [uniqueIndex('uq_enrollment').on(t.studentUserId, t.martialArtId)],
+  (t) => [uniqueIndex('uq_enrollment').on(t.clubId, t.studentUserId, t.martialArtId)],
 );
 
 /** Historial INMUTABLE de avances de grado (RF-ACA-23/24 y requisito
@@ -77,23 +80,10 @@ export const gradeAdvancements = aca.table('grade_advancements', {
   fromGradeName: varchar('from_grade_name', { length: 80 }),
   toGradeName: varchar('to_grade_name', { length: 80 }).notNull(),
   approvedByUserId: uuid('approved_by_user_id').notNull(),
-  approvedByName: varchar('approved_by_name', { length: 160 }),
+  approvedByName: varchar('approved_by_name', { length: 200 }),
   notes: text('notes'),
   /** Ruta relativa del certificado oficial subido por el maestro (PDF/imagen).
    *  Null si aún no se ha subido. Se sirve vía /files/<ruta>. */
   certificateUrl: text('certificate_url'),
   advancedAt: timestamp('advanced_at').defaultNow(),
-});
-
-/** Solicitud para ser maestro (RF-ACA-27): el admin la aprueba o rechaza. */
-export const teacherRequests = aca.table('teacher_requests', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  userId: uuid('user_id').notNull(),
-  fullName: varchar('full_name', { length: 160 }),
-  martialArtId: uuid('martial_art_id').references(() => martialArts.id),
-  message: text('message'),
-  status: estadoSolicitudEnum('status').notNull().default('PENDIENTE'),
-  resolvedByUserId: uuid('resolved_by_user_id'),
-  resolvedAt: timestamp('resolved_at'),
-  createdAt: timestamp('created_at').defaultNow(),
 });

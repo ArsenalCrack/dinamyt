@@ -9,7 +9,6 @@ import {
   vigilarSesion,
   marcarActividad,
 } from '@/lib/api';
-import { limpiarRolCache } from '@/lib/session';
 
 /**
  * El reloj de inactividad de Academy, con cara.
@@ -44,7 +43,6 @@ export function VigilanteDeSesion() {
   const sacar = useCallback(
     (motivo: string) => {
       olvidarToken();
-      limpiarRolCache();
       setRestan(0);
       router.replace(`/login?motivo=${encodeURIComponent(motivo)}`);
     },

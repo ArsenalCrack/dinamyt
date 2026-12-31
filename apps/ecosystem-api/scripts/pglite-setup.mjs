@@ -238,9 +238,9 @@ for (const [email, name, role, doc] of demosMem) {
 }
 
 // ── Escenario demo de ACADEMY ──
-// Academia con Plan Academy activo + un maestro y un estudiante. Sus tokens
-// traen scope 'academy' y role_academy (maestro/student); academy-api lo
-// normaliza a teacher/student.
+// Academia con Plan Academy activo, un maestro (que la administra) y un
+// estudiante. Enseña Hapkido: Academy toma del portal las artes, los cinturones
+// y la gente, y sin un arte no tendría nada que enseñar.
 const planAca = (
   await pg.query("select id from ecosystem.subscription_plans where name = 'Plan Academy'")
 ).rows[0];
@@ -256,6 +256,12 @@ if (!orgAca) {
   ).rows[0];
   console.log('[ecosystem] org demo creada: Academia Academy Demo');
 }
+await pg.query(
+  `insert into ecosystem.organization_arts (org_id, art_id, selection_mode)
+   select $1, id, 'inherit' from ecosystem.martial_arts where slug = 'hapkido'
+   on conflict do nothing`,
+  [orgAca.id],
+);
 if (planAca) {
   const subAca = (
     await pg.query('select 1 from ecosystem.subscriptions where org_id = $1', [orgAca.id])

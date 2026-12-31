@@ -9,6 +9,7 @@ export type TipoActividad =
   | 'avance_grado';
 
 export interface EventoActividad {
+  clubId: string;
   userId: string;
   type: TipoActividad;
   detail?: string | null;
@@ -21,6 +22,7 @@ export interface EventoActividad {
 export async function registrarActividad(db: Db, evento: EventoActividad) {
   try {
     await db.insert(activityLog).values({
+      clubId: evento.clubId,
       userId: evento.userId,
       type: evento.type,
       detail: evento.detail ?? null,
@@ -38,9 +40,10 @@ export async function registrarActividad(db: Db, evento: EventoActividad) {
 const VENTANA_INGRESO_MS = 30 * 60 * 1000;
 const ultimoIngreso = new Map<string, number>();
 
-export async function registrarIngreso(db: Db, userId: string) {
+export async function registrarIngreso(db: Db, clubId: string, userId: string) {
   const ahora = Date.now();
-  const previo = ultimoIngreso.get(userId);
+  const quien = `${clubId}:${userId}`;
+  const previo = ultimoIngreso.get(quien);
   if (previo && ahora - previo < VENTANA_INGRESO_MS) return;
   // Acotar el mapa: purgar entradas ya expiradas cuando crece demasiado.
   if (ultimoIngreso.size > 1000) {
@@ -49,8 +52,9 @@ export async function registrarIngreso(db: Db, userId: string) {
       if (marca < limite) ultimoIngreso.delete(clave);
     }
   }
-  ultimoIngreso.set(userId, ahora);
+  ultimoIngreso.set(quien, ahora);
   await registrarActividad(db, {
+    clubId,
     userId,
     type: 'ingreso',
     detail: 'Entró a la plataforma',

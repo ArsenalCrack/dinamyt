@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray } from 'drizzle-orm';
 import {
   evaluations,
   questions,
@@ -8,10 +8,13 @@ import {
   attempts,
   answers,
   academyUsers,
+  grades,
 } from '@dinamyt/academy-db';
 import { requireAcademy } from '../plugins/auth';
-import { esMaestroDe } from '../lib/users';
-import { esUuid, matriculaDe, gradosAccesibles } from '../lib/enrollments';
+import { exigirMaestroDe, type EnAcademy } from '../lib/users';
+import { esUuid } from '../lib/enrollments';
+import { destino, loVisible, publicadoParaEditar, publicadoParaVer } from '../lib/publicar';
+import { Rechazo } from '../lib/rechazo';
 import { notaBloque, notaFinal } from '../lib/scoring';
 import { formatearInstante } from '@dinamyt/shared';
 import { notificar, estudiantesDe, maestrosDe } from '../lib/notify';
@@ -41,7 +44,8 @@ interface PreguntaInput {
 
 interface EvaluacionBody {
   martialArtId: string;
-  gradeId: string;
+  /** `null`: para todos los cinturones. */
+  gradeId: string | null;
   title: string;
   description?: string | null;
   kind?: (typeof KINDS)[number];
@@ -52,7 +56,21 @@ interface EvaluacionBody {
   preguntas: PreguntaInput[];
 }
 
-type Evaluacion = typeof evaluations.$inferSelect;
+/** Un intento del club abierto, con su evaluación (aunque ya se haya borrado). */
+async function buscarIntento(
+  db: FastifyInstance['db'],
+  { club }: EnAcademy,
+  id: string,
+) {
+  if (!esUuid(id)) throw new Rechazo(400, 'Id inválido.');
+  const [fila] = await db
+    .select({ intento: attempts, evaluacion: evaluations })
+    .from(attempts)
+    .innerJoin(evaluations, eq(evaluations.id, attempts.evaluationId))
+    .where(and(eq(attempts.id, id), eq(evaluations.clubId, club.id)));
+  if (!fila) throw new Rechazo(404, 'Intento no encontrado.');
+  return fila;
+}
 
 /** Carga preguntas + opciones de una evaluación (ocultando la respuesta
  *  correcta si quien mira es estudiante). */
@@ -92,50 +110,35 @@ async function cargarPreguntas(
 /** Evaluaciones por grado (RF-ACA-16..21). */
 export async function evaluationsRoutes(app: FastifyInstance) {
   // ── GET /evaluations?martialArtId= — lista según rol ──────────────────────
-  app.get('/evaluations', { preHandler: requireAcademy() }, async (req, reply) => {
+  app.get('/evaluations', { preHandler: requireAcademy() }, async (req) => {
     const { martialArtId } = req.query as { martialArtId?: string };
-    if (!esUuid(martialArtId)) {
-      return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-    }
     const db = req.server.db;
-    const rol = req.academy!.rol;
+    const quien = req.academy!;
+    const { visible, entrena } = await loVisible(db, quien, evaluations, martialArtId);
+    const lista = await db
+      .select({
+        ...getTableColumns(evaluations),
+        /** También si es de un cinturón que la lista del club ya no trae. */
+        gradoNombre: grades.name,
+      })
+      .from(evaluations)
+      .leftJoin(grades, eq(grades.id, evaluations.gradeId))
+      .where(visible)
+      .orderBy(asc(evaluations.createdAt));
+    const intentos = await db
+      .select()
+      .from(attempts)
+      .where(
+        and(
+          inArray(attempts.evaluationId, lista.map((e) => e.id)),
+          entrena ? eq(attempts.studentUserId, quien.sub) : undefined,
+        ),
+      );
 
-    if (rol === 'student') {
-      const mat = await matriculaDe(db, req.user!.sub, martialArtId);
-      if (!mat) {
-        return reply.code(403).send({ error: 'No estás matriculado en esta arte marcial.' });
-      }
-      const accesibles = await gradosAccesibles(db, martialArtId, mat.gradoActual.orderIndex);
-      const ids = accesibles.map((g) => g.id);
-      const lista = ids.length
-        ? await db
-            .select()
-            .from(evaluations)
-            .where(
-              and(
-                eq(evaluations.martialArtId, martialArtId),
-                inArray(evaluations.gradeId, ids),
-                eq(evaluations.isDeleted, false),
-              ),
-            )
-            .orderBy(asc(evaluations.createdAt))
-        : [];
-
-      const misIntentos = lista.length
-        ? await db
-            .select()
-            .from(attempts)
-            .where(
-              and(
-                eq(attempts.studentUserId, req.user!.sub),
-                inArray(attempts.evaluationId, lista.map((e) => e.id)),
-              ),
-            )
-        : [];
-
+    if (entrena) {
       const ahora = new Date();
       return lista.map((e) => {
-        const propios = misIntentos.filter((a) => a.evaluationId === e.id);
+        const propios = intentos.filter((a) => a.evaluationId === e.id);
         const notas = propios
           .map((a) => (a.finalScore === null ? null : parseFloat(a.finalScore)))
           .filter((n): n is number => n !== null);
@@ -153,25 +156,6 @@ export async function evaluationsRoutes(app: FastifyInstance) {
       });
     }
 
-    if (!(await esMaestroDe(db, rol, req.user!.sub, martialArtId))) {
-      return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-    }
-    const lista = await db
-      .select()
-      .from(evaluations)
-      .where(
-        and(
-          eq(evaluations.martialArtId, martialArtId),
-          eq(evaluations.isDeleted, false),
-        ),
-      )
-      .orderBy(asc(evaluations.createdAt));
-    const intentos = lista.length
-      ? await db
-          .select()
-          .from(attempts)
-          .where(inArray(attempts.evaluationId, lista.map((e) => e.id)))
-      : [];
     return lista.map((e) => ({
       ...e,
       intentos: intentos.filter((a) => a.evaluationId === e.id).length,
@@ -187,9 +171,6 @@ export async function evaluationsRoutes(app: FastifyInstance) {
     { preHandler: requireAcademy(['teacher', 'admin']) },
     async (req, reply) => {
       const body = req.body as EvaluacionBody;
-      if (!esUuid(body.martialArtId) || !esUuid(body.gradeId)) {
-        return reply.code(422).send({ error: 'martialArtId y gradeId son obligatorios.' });
-      }
       if (!body.title?.trim()) {
         return reply.code(422).send({ error: 'La evaluación necesita un título.' });
       }
@@ -225,19 +206,17 @@ export async function evaluationsRoutes(app: FastifyInstance) {
       }
 
       const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, body.martialArtId))) {
-        return reply
-          .code(403)
-          .send({ error: 'Solo puedes crear evaluaciones en tus artes marciales.' });
-      }
+      const quien = req.academy!;
+      const { arte, gradeId } = await destino(db, quien, body.martialArtId, body.gradeId);
 
       // Todo o nada: si falla una pregunta, no queda una evaluación a medias.
       const evaluacion = await db.transaction(async (tx) => {
         const [cabecera] = await tx
           .insert(evaluations)
           .values({
-            martialArtId: body.martialArtId,
-            gradeId: body.gradeId,
+            clubId: quien.club.id,
+            martialArtId: arte.id,
+            gradeId,
             title: body.title.trim(),
             description: body.description ?? null,
             kind,
@@ -245,7 +224,7 @@ export async function evaluationsRoutes(app: FastifyInstance) {
             availableFrom: body.availableFrom ? new Date(body.availableFrom) : null,
             dueAt: body.dueAt ? new Date(body.dueAt) : null,
             mcWeight,
-            createdByUserId: req.user!.sub,
+            createdByUserId: quien.sub,
           })
           .returning();
 
@@ -293,7 +272,8 @@ export async function evaluationsRoutes(app: FastifyInstance) {
 
       // Aviso a los estudiantes del grado DESPUÉS de crear las preguntas: si
       // algo falla arriba, nadie recibe un enlace a una evaluación a medias.
-      await notificar(db, await estudiantesDe(db, body.martialArtId, body.gradeId), {
+      const para = await estudiantesDe(db, quien.club.id, arte, gradeId);
+      await notificar(db, quien.club.id, para, {
         type: 'tarea_nueva',
         title: `📝 ${ETIQUETA_KIND[kind]} nueva: ${evaluacion.title}`,
         // La fecha límite es un INSTANTE (se elige con un `datetime-local`),
@@ -319,39 +299,13 @@ export async function evaluationsRoutes(app: FastifyInstance) {
   app.get(
     '/evaluations/:id',
     { preHandler: requireAcademy() },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [evaluacion] = await db
-        .select()
-        .from(evaluations)
-        .where(and(eq(evaluations.id, id), eq(evaluations.isDeleted, false)))
-        .limit(1);
-      if (!evaluacion) return reply.code(404).send({ error: 'Evaluación no encontrada.' });
-
-      const esEstudiante = req.academy!.rol === 'student';
-      if (esEstudiante) {
-        const mat = await matriculaDe(db, req.user!.sub, evaluacion.martialArtId);
-        if (!mat) return reply.code(403).send({ error: 'No estás matriculado.' });
-        const accesibles = await gradosAccesibles(
-          db,
-          evaluacion.martialArtId,
-          mat.gradoActual.orderIndex,
-        );
-        if (!accesibles.some((g) => g.id === evaluacion.gradeId)) {
-          return reply
-            .code(403)
-            .send({ error: 'Esta evaluación pertenece a un grado superior (bloqueada).' });
-        }
-      } else if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, evaluacion.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
-
+      const quien = req.academy!;
+      const { fila: evaluacion, entrena } = await publicadoParaVer(db, quien, evaluations, id);
       // El estudiante nunca ve cuál opción es la correcta (RF-ACA-17).
-      const preguntas = await cargarPreguntas(db, id, esEstudiante);
+      const preguntas = await cargarPreguntas(db, id, entrena !== null);
       return { ...evaluacion, preguntas };
     },
   );
@@ -360,22 +314,12 @@ export async function evaluationsRoutes(app: FastifyInstance) {
   app.patch(
     '/evaluations/:id',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const body = req.body as Partial<EvaluacionBody>;
       const db = req.server.db;
-      const [existente] = await db
-        .select()
-        .from(evaluations)
-        .where(and(eq(evaluations.id, id), eq(evaluations.isDeleted, false)))
-        .limit(1);
-      if (!existente) return reply.code(404).send({ error: 'Evaluación no encontrada.' });
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, existente.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      const existente = await publicadoParaEditar(db, quien, evaluations, id);
       const [evaluacion] = await db
         .update(evaluations)
         .set({
@@ -390,6 +334,9 @@ export async function evaluationsRoutes(app: FastifyInstance) {
             dueAt: body.dueAt ? new Date(body.dueAt) : null,
           }),
           ...(body.mcWeight !== undefined && { mcWeight: body.mcWeight }),
+          ...(body.gradeId !== undefined && {
+            gradeId: (await destino(db, quien, existente.martialArtId, body.gradeId)).gradeId,
+          }),
           updatedAt: new Date(),
         })
         .where(eq(evaluations.id, id))
@@ -402,21 +349,11 @@ export async function evaluationsRoutes(app: FastifyInstance) {
   app.delete(
     '/evaluations/:id',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [existente] = await db
-        .select()
-        .from(evaluations)
-        .where(and(eq(evaluations.id, id), eq(evaluations.isDeleted, false)))
-        .limit(1);
-      if (!existente) return reply.code(404).send({ error: 'Evaluación no encontrada.' });
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, existente.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      await publicadoParaEditar(db, quien, evaluations, id);
       await db
         .update(evaluations)
         .set({ isDeleted: true, updatedAt: new Date() })
@@ -433,19 +370,14 @@ export async function evaluationsRoutes(app: FastifyInstance) {
     { preHandler: requireAcademy(['student']) },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const body = req.body as {
         respuestas?: { questionId: string; selectedOptionId?: string; evidenceUrl?: string }[];
       };
       const respuestas = body.respuestas ?? [];
       const db = req.server.db;
+      const quien = req.academy!;
 
-      const [evaluacion] = await db
-        .select()
-        .from(evaluations)
-        .where(and(eq(evaluations.id, id), eq(evaluations.isDeleted, false)))
-        .limit(1);
-      if (!evaluacion) return reply.code(404).send({ error: 'Evaluación no encontrada.' });
+      const { fila: evaluacion, entrena } = await publicadoParaVer(db, quien, evaluations, id);
       if (evaluacion.availableFrom && new Date(evaluacion.availableFrom) > new Date()) {
         return reply.code(403).send({ error: 'La evaluación aún no está disponible.' });
       }
@@ -456,24 +388,11 @@ export async function evaluationsRoutes(app: FastifyInstance) {
         return reply.code(403).send({ error: 'La fecha límite de entrega ya pasó.' });
       }
 
-      const mat = await matriculaDe(db, req.user!.sub, evaluacion.martialArtId);
-      if (!mat) return reply.code(403).send({ error: 'No estás matriculado.' });
-      const accesibles = await gradosAccesibles(
-        db,
-        evaluacion.martialArtId,
-        mat.gradoActual.orderIndex,
-      );
-      if (!accesibles.some((g) => g.id === evaluacion.gradeId)) {
-        return reply
-          .code(403)
-          .send({ error: 'Esta evaluación pertenece a un grado superior (bloqueada).' });
-      }
-
       const previos = await db
         .select({ id: attempts.id })
         .from(attempts)
         .where(
-          and(eq(attempts.evaluationId, id), eq(attempts.studentUserId, req.user!.sub)),
+          and(eq(attempts.evaluationId, id), eq(attempts.studentUserId, quien.sub)),
         );
       if (previos.length >= evaluacion.maxAttempts) {
         return reply
@@ -547,45 +466,41 @@ export async function evaluationsRoutes(app: FastifyInstance) {
       const final = hayEvidencias ? null : notaFinal(evaluacion.mcWeight, mcScore, null);
 
       // Intento + respuestas en una transacción: nunca queda un intento sin
-      // sus respuestas. El índice único (evaluación, estudiante, nº) frena dos
-      // envíos simultáneos; se responde amable en vez de un 500.
-      let intento: typeof attempts.$inferSelect;
-      try {
-        intento = await db.transaction(async (tx) => {
-          const [fila] = await tx
-            .insert(attempts)
-            .values({
-              evaluationId: id,
-              studentUserId: req.user!.sub,
-              attemptNumber: previos.length + 1,
-              status: hayEvidencias ? 'ENVIADO' : 'CALIFICADO',
-              mcScore: mcScore === null ? null : mcScore.toFixed(2),
-              finalScore: final === null ? null : final.toFixed(2),
-              gradeNameSnapshot: mat.gradoActual.name,
-              submittedAt: new Date(),
-              gradedAt: hayEvidencias ? null : new Date(),
-            })
-            .returning();
-          if (filasRespuesta.length) {
-            await tx
-              .insert(answers)
-              .values(filasRespuesta.map((f) => ({ ...f, attemptId: fila.id })));
-          }
-          return fila;
-        });
-      } catch (err) {
-        const e = err as { code?: string; message?: string };
-        if (e.code === '23505' || /duplicate key|unique/i.test(e.message ?? '')) {
-          return reply.code(409).send({
-            error: 'Esta entrega ya se estaba registrando. Revisa tus intentos antes de reenviar.',
-          });
+      // sus respuestas. De la misma entrega dos veces a la vez, el índice único
+      // (evaluación, estudiante, nº) deja entrar una.
+      const intento = await db.transaction(async (tx) => {
+        const [fila] = await tx
+          .insert(attempts)
+          .values({
+            evaluationId: id,
+            studentUserId: quien.sub,
+            attemptNumber: previos.length + 1,
+            status: hayEvidencias ? 'ENVIADO' : 'CALIFICADO',
+            mcScore: mcScore === null ? null : mcScore.toFixed(2),
+            finalScore: final === null ? null : final.toFixed(2),
+            gradeNameSnapshot: entrena?.matricula.beltName,
+            submittedAt: new Date(),
+            gradedAt: hayEvidencias ? null : new Date(),
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (!fila)
+          throw new Rechazo(
+            409,
+            'Esta entrega ya se estaba registrando. Revisa tus intentos antes de reenviar.',
+          );
+        if (filasRespuesta.length) {
+          await tx
+            .insert(answers)
+            .values(filasRespuesta.map((f) => ({ ...f, attemptId: fila.id })));
         }
-        throw err;
-      }
+        return fila;
+      });
 
       // Bitácora: entrega registrada con número de intento.
       await registrarActividad(db, {
-        userId: req.user!.sub,
+        clubId: quien.club.id,
+        userId: quien.sub,
         type: 'entrega',
         detail: `Entregó «${evaluacion.title}» (intento ${previos.length + 1}/${evaluacion.maxAttempts})`,
         martialArtId: evaluacion.martialArtId,
@@ -594,9 +509,10 @@ export async function evaluationsRoutes(app: FastifyInstance) {
 
       // Con evidencias por revisar, avisar a los maestros del arte (bandeja).
       if (hayEvidencias) {
-        await notificar(db, await maestrosDe(db, evaluacion.martialArtId), {
+        const maestros = await maestrosDe(db, quien.club.id, evaluacion.martialArtId);
+        await notificar(db, quien.club.id, maestros, {
           type: 'por_revisar',
-          title: `📥 ${req.user!.fullName ?? 'Un estudiante'} entregó «${evaluacion.title}»`,
+          title: `📥 ${quien.usuario.fullName ?? 'Un estudiante'} entregó «${evaluacion.title}»`,
           link: enlaceRevision(intento.id),
         });
       }
@@ -614,21 +530,11 @@ export async function evaluationsRoutes(app: FastifyInstance) {
   app.get(
     '/evaluations/:id/attempts',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [evaluacion] = await db
-        .select()
-        .from(evaluations)
-        .where(eq(evaluations.id, id))
-        .limit(1);
-      if (!evaluacion) return reply.code(404).send({ error: 'Evaluación no encontrada.' });
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, evaluacion.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      await publicadoParaEditar(db, quien, evaluations, id);
       return db
         .select({
           id: attempts.id,
@@ -652,28 +558,13 @@ export async function evaluationsRoutes(app: FastifyInstance) {
   );
 
   // ── GET /attempts/:id — detalle de un intento ─────────────────────────────
-  app.get('/attempts/:id', { preHandler: requireAcademy() }, async (req, reply) => {
+  app.get('/attempts/:id', { preHandler: requireAcademy() }, async (req) => {
     const { id } = req.params as { id: string };
-    if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
     const db = req.server.db;
-    const [intento] = await db.select().from(attempts).where(eq(attempts.id, id)).limit(1);
-    if (!intento) return reply.code(404).send({ error: 'Intento no encontrado.' });
-
-    const [evaluacion] = await db
-      .select()
-      .from(evaluations)
-      .where(eq(evaluations.id, intento.evaluationId))
-      .limit(1);
-
-    const esPropio = intento.studentUserId === req.user!.sub;
-    if (!esPropio) {
-      if (
-        req.academy!.rol === 'student' ||
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, evaluacion.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No puedes ver este intento.' });
-      }
-    }
+    const quien = req.academy!;
+    const { intento, evaluacion } = await buscarIntento(db, quien, id);
+    const esPropio = intento.studentUserId === quien.sub;
+    if (!esPropio) await exigirMaestroDe(db, quien, evaluacion.martialArtId);
 
     const respuestas = await db
       .select()
@@ -691,7 +582,6 @@ export async function evaluationsRoutes(app: FastifyInstance) {
     { preHandler: requireAcademy(['teacher', 'admin']) },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const body = req.body as {
         calificaciones?: {
           answerId: string;
@@ -708,23 +598,10 @@ export async function evaluationsRoutes(app: FastifyInstance) {
       }
       body.calificaciones ??= [];
       const db = req.server.db;
+      const quien = req.academy!;
 
-      const [intento] = await db
-        .select()
-        .from(attempts)
-        .where(eq(attempts.id, id))
-        .limit(1);
-      if (!intento) return reply.code(404).send({ error: 'Intento no encontrado.' });
-      const [evaluacion] = await db
-        .select()
-        .from(evaluations)
-        .where(eq(evaluations.id, intento.evaluationId))
-        .limit(1);
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, evaluacion.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const { intento, evaluacion } = await buscarIntento(db, quien, id);
+      await exigirMaestroDe(db, quien, evaluacion.martialArtId);
 
       const respuestas = await db.select().from(answers).where(eq(answers.attemptId, id));
       const preguntas = await cargarPreguntas(db, intento.evaluationId, false);
@@ -759,7 +636,7 @@ export async function evaluationsRoutes(app: FastifyInstance) {
             score: nota.toFixed(2),
             feedback: c.feedback ?? null,
             criteriaScores: c.criterios ?? null,
-            gradedByUserId: req.user!.sub,
+            gradedByUserId: quien.sub,
             updatedAt: new Date(),
           })
           .where(eq(answers.id, c.answerId));
@@ -801,7 +678,7 @@ export async function evaluationsRoutes(app: FastifyInstance) {
 
       // Nota lista → avisar al estudiante.
       if (todasCalificadas) {
-        await notificar(db, [intento.studentUserId], {
+        await notificar(db, quien.club.id, [intento.studentUserId], {
           type: 'calificado',
           title: `✅ «${evaluacion.title}» calificada: ${final ?? '—'}/100`,
           link: '/progreso',

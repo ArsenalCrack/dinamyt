@@ -4,16 +4,17 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { obtenerToken } from '@/lib/api';
-import { getRolEfectivo, rutaInicio } from '@/lib/session';
+import { useI18n } from '@/lib/i18n';
 
-/** Portada: con sesión redirige al panel del rol; sin sesión, invita a entrar. */
+/** Portada: con sesión lleva al tablero; sin sesión, invita a entrar. */
 export default function Home() {
+  const { t } = useI18n();
   const router = useRouter();
   const [listo, setListo] = useState(false);
 
   useEffect(() => {
     if (obtenerToken()) {
-      void getRolEfectivo().then((rol) => router.replace(rutaInicio(rol)));
+      router.replace('/tablero');
     } else {
       setListo(true);
     }
@@ -40,9 +41,7 @@ export default function Home() {
         </h1>
         <hr className="cinturon" style={{ maxWidth: 320, margin: '0 auto 1rem' }} />
         <p className="muted" style={{ fontSize: '1rem', marginBottom: '1.75rem' }}>
-          El programa técnico de tu arte marcial, grado a grado: material del
-          maestro, evaluaciones con evidencias y tu progreso hasta el cinturón
-          negro. Empezamos con Hapkido (GHA / Hapkido del Cóndor).
+          {t('portada.texto')}
         </p>
         <Link href="/login" className="btn btn-cta" style={{ padding: '0.7rem 2.2rem', fontSize: '1rem' }}>
           Entrar a Academy

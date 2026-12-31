@@ -1,10 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
-  obtenerToken,
   getArtesAPI,
   getEvaluacionesAPI,
   extraerError,
@@ -16,7 +14,6 @@ const DIAS = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
 /** Calendario académico: vencimientos de tareas/evaluaciones por mes. */
 export default function Calendario() {
-  const router = useRouter();
   const [eventos, setEventos] = useState<Evaluacion[]>([]);
   const [error, setError] = useState('');
   const hoy = new Date();
@@ -24,10 +21,6 @@ export default function Calendario() {
   const [mes, setMes] = useState(hoy.getMonth());
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
     void (async () => {
       try {
         const artes = await getArtesAPI();
@@ -39,7 +32,7 @@ export default function Calendario() {
         setError(extraerError(err));
       }
     })();
-  }, [router]);
+  }, []);
 
   const celdas = useMemo(() => {
     const primero = new Date(anio, mes, 1);

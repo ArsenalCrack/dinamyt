@@ -11,6 +11,7 @@ import { SyncModule } from './modules/sync/sync.module';
 import { PushModule } from './modules/push/push.module';
 import { SupresionModule } from './modules/supresion/supresion.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
+import { AcademyModule } from './modules/academy/academy.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
     PushModule,
     SupresionModule,
     CatalogModule,
+    AcademyModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })

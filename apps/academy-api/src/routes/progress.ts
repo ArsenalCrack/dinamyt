@@ -1,135 +1,156 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray } from 'drizzle-orm';
 import {
   martialArts,
-  grades,
   enrollments,
   gradeAdvancements,
+  clubMembers,
+  clubs,
   contents,
   contentViews,
   evaluations,
   attempts,
   academyUsers,
+  type Db,
 } from '@dinamyt/academy-db';
-import { requireAcademy, requireAuth } from '../plugins/auth';
-import { esMaestroDe, rolEfectivo } from '../lib/users';
-import { esUuid } from '../lib/enrollments';
+import { suCinturon, type JwtPayload } from '@dinamyt/shared';
+import { requireAcademy } from '../plugins/auth';
+import { exigirMaestroDe, type EnAcademy } from '../lib/users';
+import {
+  esParaEstosGrados,
+  esUuid,
+  matriculasDe,
+  porElQueVa,
+  type ArteDelClub,
+  type Matricula,
+} from '../lib/enrollments';
+import { loDelArte } from '../lib/publicar';
+import { Rechazo } from '../lib/rechazo';
 import { notificar } from '../lib/notify';
 import { registrarActividad } from '../lib/activity';
 
-/** % de contenido visto por un estudiante en un grado concreto. */
-async function progresoContenido(
-  db: FastifyInstance['db'],
-  studentUserId: string,
-  martialArtId: string,
-  gradeId: string,
-) {
+/**
+ * Cómo va cada alumno en un arte del club: cuánto ha visto del material de su
+ * cinturón, cuántas evaluaciones tiene calificadas y cuándo ascendió.
+ */
+async function comoVan(db: Db, clubId: string, arte: ArteDelClub, matriculas: Matricula[]) {
+  const alumnos = matriculas.map((m) => m.studentUserId);
   const unidades = await db
-    .select({ id: contents.id })
+    .select({ id: contents.id, gradeId: contents.gradeId })
     .from(contents)
+    .where(loDelArte(contents, clubId, arte.id));
+  const vistas = await db
+    .select({ contentId: contentViews.contentId, alumno: contentViews.studentUserId })
+    .from(contentViews)
     .where(
       and(
-        eq(contents.martialArtId, martialArtId),
-        eq(contents.gradeId, gradeId),
-        eq(contents.isDeleted, false),
+        inArray(contentViews.contentId, unidades.map((u) => u.id)),
+        inArray(contentViews.studentUserId, alumnos),
       ),
     );
-  const vistos = unidades.length
-    ? await db
-        .select({ id: contentViews.id })
-        .from(contentViews)
-        .where(
-          and(
-            eq(contentViews.studentUserId, studentUserId),
-            inArray(
-              contentViews.contentId,
-              unidades.map((u) => u.id),
-            ),
-          ),
-        )
-    : [];
-  const total = unidades.length;
-  return {
-    total,
-    vistos: vistos.length,
-    pct: total ? Math.round((100 * vistos.length) / total) : 0,
-  };
+  const calificadas = await db
+    .select({ alumno: attempts.studentUserId, total: count() })
+    .from(attempts)
+    .innerJoin(evaluations, eq(evaluations.id, attempts.evaluationId))
+    .where(
+      and(
+        eq(evaluations.clubId, clubId),
+        eq(evaluations.martialArtId, arte.id),
+        eq(attempts.status, 'CALIFICADO'),
+        inArray(attempts.studentUserId, alumnos),
+      ),
+    )
+    .groupBy(attempts.studentUserId);
+  const ultimos = await db
+    .selectDistinctOn([gradeAdvancements.enrollmentId])
+    .from(gradeAdvancements)
+    .where(inArray(gradeAdvancements.enrollmentId, matriculas.map((m) => m.id)))
+    .orderBy(gradeAdvancements.enrollmentId, desc(gradeAdvancements.advancedAt));
+
+  const yaVio = new Set(vistas.map((v) => `${v.alumno}:${v.contentId}`));
+  return matriculas.map(({ id, studentUserId, currentGradeId }) => {
+    const va = porElQueVa(arte, currentGradeId);
+    const suyas = unidades.filter((u) => esParaEstosGrados(u.gradeId, va ? [va] : []));
+    const vistos = suyas.filter((u) => yaVio.has(`${studentUserId}:${u.id}`)).length;
+    const total = suyas.length;
+    const ultimo = ultimos.find((a) => a.enrollmentId === id);
+    return {
+      progresoContenido: {
+        total,
+        vistos,
+        pct: total ? Math.round((100 * vistos) / total) : 0,
+      },
+      evaluacionesCompletadas:
+        calificadas.find((c) => c.alumno === studentUserId)?.total ?? 0,
+      ultimoAvance: ultimo ? { id: ultimo.id, fecha: ultimo.advancedAt } : null,
+    };
+  });
+}
+
+/** Los clubes entre los que puede cambiar quien pregunta. El super admin, además
+ *  de los suyos, todos los que ya hay en Academy. */
+async function susClubes(db: Db, { academy_clubs: suyos = [], is_super_admin }: JwtPayload) {
+  if (!is_super_admin) return suyos;
+  const todos = await db.select({ id: clubs.id, name: clubs.name }).from(clubs);
+  return [...todos, ...suyos.filter((c) => !todos.some((t) => t.id === c.id))].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
+}
+
+/** Los cinturones viven en el portal, y allí los pone quien gestiona el club. */
+function exigirQueAscienda({ puedeAscender }: EnAcademy) {
+  if (!puedeAscender)
+    throw new Rechazo(
+      403,
+      'Las artes y los cinturones de un alumno los pone quien gestiona el club.',
+    );
 }
 
 /** Progreso, matrícula y certificación de grado (RF-ACA-22..25, RF-ACA-04). */
 export async function progressRoutes(app: FastifyInstance) {
-  // ── GET /me — sesión local: usuario, rol efectivo y matrículas ────────────
+  // ── GET /me — quién es, en qué club está y qué entrena en él ──────────────
   app.get('/me', { preHandler: requireAcademy() }, async (req) => {
-    const db = req.server.db;
-    const mats = await db
-      .select({
-        id: enrollments.id,
-        martialArtId: enrollments.martialArtId,
-        currentGradeId: enrollments.currentGradeId,
-        createdAt: enrollments.createdAt,
-        arteNombre: martialArts.name,
-        gradoNombre: grades.name,
-        gradoOrden: grades.orderIndex,
-        grupoNombre: grades.groupName,
-      })
-      .from(enrollments)
-      .innerJoin(martialArts, eq(martialArts.id, enrollments.martialArtId))
-      .innerJoin(grades, eq(grades.id, enrollments.currentGradeId))
-      .where(eq(enrollments.studentUserId, req.user!.sub));
+    const { usuario, club, rol, puedeAscender, sub } = req.academy!;
+    const entrena = await matriculasDe(req.server.db, club.id, sub);
     return {
-      usuario: req.academy!.usuario,
-      rol: req.academy!.rol,
-      matriculas: mats,
+      usuario,
+      club,
+      clubes: await susClubes(req.server.db, req.user!),
+      rol,
+      puedeAscender,
+      matriculas: entrena.map(({ matricula, arte, grado }) => ({
+        id: matricula.id,
+        martialArtId: arte.id,
+        arteNombre: arte.name,
+        cinturon: matricula.beltName,
+        grado,
+      })),
     };
   });
 
   // ── GET /progress/me — panel del estudiante (RF-ACA-22/24) ────────────────
   app.get('/progress/me', { preHandler: requireAcademy() }, async (req) => {
     const db = req.server.db;
-    const sub = req.user!.sub;
-    const mats = await db
-      .select()
-      .from(enrollments)
-      .where(eq(enrollments.studentUserId, sub));
-
+    const { club, sub } = req.academy!;
     const resultado = [];
-    for (const m of mats) {
-      const [arte] = await db
-        .select()
-        .from(martialArts)
-        .where(eq(martialArts.id, m.martialArtId))
-        .limit(1);
-      const [gradoActual] = await db
-        .select()
-        .from(grades)
-        .where(eq(grades.id, m.currentGradeId))
-        .limit(1);
+    for (const { matricula, arte, grado, accesibles } of await matriculasDe(db, club.id, sub)) {
+      const [{ progresoContenido }] = await comoVan(db, club.id, arte, [matricula]);
 
-      const progreso = await progresoContenido(db, sub, m.martialArtId, m.currentGradeId);
-
-      // Evaluaciones del grado ACTUAL con el mejor intento (RF-ACA-22).
+      // Evaluaciones de su cinturón con el mejor intento (RF-ACA-22).
       const evals = await db
         .select()
         .from(evaluations)
+        .where(loDelArte(evaluations, club.id, arte.id, accesibles.slice(-1)))
+        .orderBy(asc(evaluations.createdAt));
+      const intentos = await db
+        .select()
+        .from(attempts)
         .where(
           and(
-            eq(evaluations.martialArtId, m.martialArtId),
-            eq(evaluations.gradeId, m.currentGradeId),
-            eq(evaluations.isDeleted, false),
+            eq(attempts.studentUserId, sub),
+            inArray(attempts.evaluationId, evals.map((e) => e.id)),
           ),
-        )
-        .orderBy(asc(evaluations.createdAt));
-      const intentos = evals.length
-        ? await db
-            .select()
-            .from(attempts)
-            .where(
-              and(
-                eq(attempts.studentUserId, sub),
-                inArray(attempts.evaluationId, evals.map((e) => e.id)),
-              ),
-            )
-        : [];
+        );
       const evaluacionesPanel = evals.map((e) => {
         const propios = intentos.filter((a) => a.evaluationId === e.id);
         const notas = propios
@@ -149,14 +170,15 @@ export async function progressRoutes(app: FastifyInstance) {
       const historial = await db
         .select()
         .from(gradeAdvancements)
-        .where(eq(gradeAdvancements.enrollmentId, m.id))
+        .where(eq(gradeAdvancements.enrollmentId, matricula.id))
         .orderBy(desc(gradeAdvancements.advancedAt));
 
       resultado.push({
-        matriculaId: m.id,
+        matriculaId: matricula.id,
         arte,
-        gradoActual,
-        progresoContenido: progreso,
+        cinturon: matricula.beltName,
+        grado,
+        progresoContenido,
         evaluaciones: evaluacionesPanel,
         historial,
       });
@@ -164,200 +186,177 @@ export async function progressRoutes(app: FastifyInstance) {
     return resultado;
   });
 
-  // ── POST /enrollments — matricular estudiante (maestro/admin) ─────────────
+  // ── GET /enrollments/candidatos — alumnos del club que no entrenan un arte ─
+  app.get(
+    '/enrollments/candidatos',
+    { preHandler: requireAcademy(['teacher', 'admin']) },
+    async (req) => {
+      const { martialArtId } = req.query as { martialArtId?: string };
+      const db = req.server.db;
+      const { club } = req.academy!;
+      await exigirMaestroDe(db, req.academy!, martialArtId);
+      const alumnos = await db
+        .select({
+          userId: clubMembers.userId,
+          fullName: academyUsers.fullName,
+          email: academyUsers.email,
+          avatarUrl: academyUsers.avatarUrl,
+        })
+        .from(clubMembers)
+        .innerJoin(academyUsers, eq(academyUsers.ecosystemUserId, clubMembers.userId))
+        .where(
+          and(
+            eq(clubMembers.clubId, club.id),
+            eq(clubMembers.isActive, true),
+            eq(clubMembers.role, 'student'),
+          ),
+        )
+        .orderBy(asc(academyUsers.fullName));
+      const mats = await db
+        .select({
+          userId: enrollments.studentUserId,
+          arteId: enrollments.martialArtId,
+          arte: martialArts.name,
+        })
+        .from(enrollments)
+        .innerJoin(martialArts, eq(martialArts.id, enrollments.martialArtId))
+        .where(and(eq(enrollments.clubId, club.id), eq(enrollments.isActive, true)));
+      return alumnos.flatMap((alumno) => {
+        const suyas = mats.filter((m) => m.userId === alumno.userId);
+        return suyas.some((m) => m.arteId === martialArtId)
+          ? []
+          : [{ ...alumno, entrena: suyas.map((m) => m.arte) }];
+      });
+    },
+  );
+
+  // ── POST /enrollments — decir que un alumno entrena un arte ───────────────
+  // Se escribe en el portal, que es de donde sale. Con un solo arte en el club
+  // no hace falta: todos entrenan esa.
   app.post(
     '/enrollments',
     { preHandler: requireAcademy(['teacher', 'admin']) },
     async (req, reply) => {
-      const body = req.body as {
-        martialArtId: string;
+      const { martialArtId, studentUserId } = (req.body ?? {}) as {
+        martialArtId?: string;
         studentUserId?: string;
-        email?: string;
-        gradeId?: string;
       };
-      if (!esUuid(body.martialArtId)) {
-        return reply.code(422).send({ error: 'martialArtId es obligatorio.' });
-      }
-      const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, body.martialArtId))) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
-
-      let studentUserId = body.studentUserId ?? null;
-      if (!studentUserId && body.email) {
-        const [u] = await db
-          .select()
-          .from(academyUsers)
-          .where(sql`lower(${academyUsers.email}) = ${body.email.trim().toLowerCase()}`)
-          .limit(1);
-        if (!u) {
-          return reply.code(404).send({
-            error:
-              'No hay ningún usuario de Academy con ese correo (debe iniciar sesión al menos una vez).',
-          });
-        }
-        studentUserId = u.ecosystemUserId;
-      }
       if (!esUuid(studentUserId)) {
-        return reply.code(422).send({ error: 'Indica studentUserId o email.' });
+        return reply.code(422).send({ error: 'Elige al alumno.' });
       }
-
-      let gradeId = body.gradeId ?? null;
-      if (gradeId) {
-        if (!esUuid(gradeId)) {
-          return reply.code(422).send({ error: 'gradeId inválido.' });
-        }
-        // El grado inicial debe pertenecer a la misma arte marcial.
-        const [g] = await db
-          .select({ id: grades.id, martialArtId: grades.martialArtId })
-          .from(grades)
-          .where(eq(grades.id, gradeId))
-          .limit(1);
-        if (!g || g.martialArtId !== body.martialArtId) {
-          return reply.code(422).send({ error: 'El grado no pertenece a esa arte marcial.' });
-        }
-      }
-      if (!gradeId) {
-        const [primero] = await db
-          .select()
-          .from(grades)
-          .where(eq(grades.martialArtId, body.martialArtId))
-          .orderBy(asc(grades.orderIndex))
-          .limit(1);
-        if (!primero) {
-          return reply.code(422).send({ error: 'Esa arte marcial no tiene grados.' });
-        }
-        gradeId = primero.id;
-      }
-
-      const [ya] = await db
-        .select({ id: enrollments.id })
-        .from(enrollments)
-        .where(
-          and(
-            eq(enrollments.studentUserId, studentUserId),
-            eq(enrollments.martialArtId, body.martialArtId),
-          ),
-        )
-        .limit(1);
-      if (ya) {
-        return reply.code(409).send({ error: 'El estudiante ya está matriculado.' });
-      }
-
-      const [matricula] = await db
-        .insert(enrollments)
-        .values({
-          studentUserId,
-          martialArtId: body.martialArtId,
-          currentGradeId: gradeId,
-        })
-        .returning();
-      return reply.code(201).send(matricula);
+      const { db, portal, clubes } = req.server;
+      const { club, token } = req.academy!;
+      const arte = await exigirMaestroDe(db, req.academy!, martialArtId);
+      exigirQueAscienda(req.academy!);
+      await portal.ponerCinturon({ userId: studentUserId, art: arte.slug }, token);
+      clubes.olvidar(club.id);
+      await clubes.alDia(club.id, req.user!, token);
+      return reply.code(201).send({ ok: true });
     },
   );
 
   // ── POST /enrollments/:id/advance — certificar avance (RF-ACA-23) ─────────
+  // El cinturón se pone en el portal. Si allí dicen que no, aquí no pasa nada.
+  // La fecha «Entrena desde» no se toca: es de cuando empezó, no de este examen.
   app.post(
     '/enrollments/:id/advance',
     { preHandler: requireAcademy(['teacher', 'admin']) },
     async (req, reply) => {
       const { id } = req.params as { id: string };
       if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
-      const body = (req.body ?? {}) as { toGradeId?: string; notes?: string };
-      const db = req.server.db;
+      const { toGradeId, notes } = (req.body ?? {}) as { toGradeId?: string; notes?: string };
+      const { db, portal, clubes } = req.server;
+      const quien = req.academy!;
+      const { club } = quien;
+      exigirQueAscienda(quien);
 
-      const [matricula] = await db
-        .select()
-        .from(enrollments)
-        .where(eq(enrollments.id, id))
-        .limit(1);
-      if (!matricula) return reply.code(404).send({ error: 'Matrícula no encontrada.' });
-      if (
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, matricula.martialArtId))
-      ) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
-
-      const [gradoActual] = await db
-        .select()
-        .from(grades)
-        .where(eq(grades.id, matricula.currentGradeId))
-        .limit(1);
-
-      let siguiente;
-      if (body.toGradeId) {
-        if (!esUuid(body.toGradeId)) {
-          return reply.code(422).send({ error: 'toGradeId inválido.' });
-        }
-        const [g] = await db
+      const { avance, matricula } = await db.transaction(async (tx) => {
+        // Con el club bloqueado nadie copia ni asciende a la vez. `no key`: lo
+        // que solo apunta al club, como un aviso, sigue entrando.
+        await tx.select().from(clubs).where(eq(clubs.id, club.id)).for('no key update');
+        const [matricula] = await tx
           .select()
-          .from(grades)
-          .where(eq(grades.id, body.toGradeId))
-          .limit(1);
-        if (!g || g.martialArtId !== matricula.martialArtId) {
-          return reply.code(422).send({ error: 'El grado no pertenece a esa arte marcial.' });
-        }
-        siguiente = g;
-      } else {
-        const [g] = await db
-          .select()
-          .from(grades)
+          .from(enrollments)
           .where(
             and(
-              eq(grades.martialArtId, matricula.martialArtId),
-              eq(grades.orderIndex, gradoActual.orderIndex + 1),
+              eq(enrollments.id, id),
+              eq(enrollments.clubId, club.id),
+              eq(enrollments.isActive, true),
             ),
-          )
-          .limit(1);
-        if (!g) {
-          return reply
-            .code(422)
-            .send({ error: 'El estudiante ya está en el grado máximo.' });
-        }
-        siguiente = g;
-      }
+          );
+        if (!matricula) throw new Rechazo(404, 'Ese alumno ya no entrena esa arte en este club.');
+        const arte = await exigirMaestroDe(tx, quien, matricula.martialArtId);
+        const nuevo = arte.grados.find((g) => g.id === toGradeId);
+        if (!nuevo) throw new Rechazo(422, 'Elige un cinturón de la lista del club.');
+        const actual = arte.grados.find((g) => g.id === matricula.currentGradeId);
+        if (actual && nuevo.orderIndex < actual.orderIndex)
+          throw new Rechazo(
+            422,
+            'Es más bajo que el que tiene. Si hubo un error, corrígelo en el portal.',
+          );
 
-      // Historial inmutable: nombres snapshot al momento del avance. El insert
-      // del historial y el cambio de grado van juntos o no van.
-      const { avance, actualizada } = await db.transaction(async (tx) => {
-        const [av] = await tx
+        // Puede tenerlo sin que aquí conste: porque se lo pusieron en el portal, o
+        // porque al ascender se perdió la respuesta. Entonces se escribe ahora, y
+        // viene del último que sí consta.
+        const [ultimo] = await tx
+          .select()
+          .from(gradeAdvancements)
+          .where(eq(gradeAdvancements.enrollmentId, id))
+          .orderBy(desc(gradeAdvancements.advancedAt))
+          .limit(1);
+        const yaLoTiene = actual?.id === nuevo.id;
+        if (yaLoTiene && ultimo && suCinturon([nuevo], ultimo.toGradeId, ultimo.toGradeName))
+          throw new Rechazo(409, 'Ya tiene ese cinturón.');
+
+        await tx
+          .update(enrollments)
+          .set({ currentGradeId: nuevo.id, beltName: nuevo.name, updatedAt: new Date() })
+          .where(eq(enrollments.id, id));
+        // Historial inmutable: nombres snapshot al momento del avance.
+        const [avance] = await tx
           .insert(gradeAdvancements)
           .values({
-            enrollmentId: matricula.id,
-            fromGradeId: gradoActual.id,
-            toGradeId: siguiente.id,
-            fromGradeName: gradoActual.name,
-            toGradeName: siguiente.name,
-            approvedByUserId: req.user!.sub,
-            approvedByName: req.user!.fullName ?? null,
-            notes: body.notes ?? null,
+            enrollmentId: id,
+            fromGradeId: yaLoTiene ? ultimo?.toGradeId : matricula.currentGradeId,
+            fromGradeName: yaLoTiene ? ultimo?.toGradeName : matricula.beltName,
+            toGradeId: nuevo.id,
+            toGradeName: nuevo.name,
+            approvedByUserId: quien.sub,
+            approvedByName: quien.usuario.fullName,
+            notes: notes?.trim() || null,
           })
           .returning();
-        const [mat] = await tx
-          .update(enrollments)
-          .set({ currentGradeId: siguiente.id, updatedAt: new Date() })
-          .where(eq(enrollments.id, matricula.id))
-          .returning();
-        return { avance: av, actualizada: mat };
+
+        // De último: si dice que no, o no contesta, aquí no queda nada escrito.
+        await portal.ponerCinturon(
+          { userId: matricula.studentUserId, art: arte.slug, gradeId: nuevo.id },
+          quien.token,
+        );
+        // Lo que alguien esté trayendo del portal ahora mismo es de antes.
+        clubes.olvidar(club.id);
+        return { avance, matricula };
       });
 
       // Bitácora del ascenso (queda en el historial del maestro).
       await registrarActividad(db, {
+        clubId: club.id,
         userId: matricula.studentUserId,
         type: 'avance_grado',
-        detail: `Ascendió de ${gradoActual.name} a ${siguiente.name}`,
+        detail: avance.fromGradeName
+          ? `Ascendió de ${avance.fromGradeName} a ${avance.toGradeName}`
+          : `Recibió el cinturón ${avance.toGradeName}`,
         martialArtId: matricula.martialArtId,
         refId: avance.id,
       });
 
       // ¡Nuevo cinturón! El estudiante se entera al instante.
-      await notificar(db, [matricula.studentUserId], {
+      await notificar(db, club.id, [matricula.studentUserId], {
         type: 'avance_grado',
-        title: `🥋 ¡Ascendiste a cinturón ${siguiente.name}!`,
+        title: `🥋 ¡Ascendiste a ${avance.toGradeName}!`,
         body: avance.notes,
         link: '/progreso',
       });
-      return reply.code(201).send({ avance, matricula: actualizada });
+      return reply.code(201).send(avance);
     },
   );
 
@@ -365,97 +364,57 @@ export async function progressRoutes(app: FastifyInstance) {
   app.get(
     '/progress/students',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { martialArtId, gradeId } = req.query as {
         martialArtId?: string;
         gradeId?: string;
       };
-      if (!esUuid(martialArtId)) {
-        return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-      }
       const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, martialArtId))) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const { club } = req.academy!;
+      const arte = await exigirMaestroDe(db, req.academy!, martialArtId);
 
-      const condiciones = [eq(enrollments.martialArtId, martialArtId)];
-      if (gradeId) {
-        if (!esUuid(gradeId)) return reply.code(400).send({ error: 'gradeId inválido.' });
-        condiciones.push(eq(enrollments.currentGradeId, gradeId));
-      }
-      const mats = await db
+      const todas = await db
         .select({
-          id: enrollments.id,
-          studentUserId: enrollments.studentUserId,
-          currentGradeId: enrollments.currentGradeId,
-          createdAt: enrollments.createdAt,
+          matricula: enrollments,
           fullName: academyUsers.fullName,
           email: academyUsers.email,
           avatarUrl: academyUsers.avatarUrl,
-          gradoNombre: grades.name,
-          gradoOrden: grades.orderIndex,
         })
         .from(enrollments)
-        .leftJoin(academyUsers, eq(academyUsers.ecosystemUserId, enrollments.studentUserId))
-        .innerJoin(grades, eq(grades.id, enrollments.currentGradeId))
-        .where(and(...condiciones))
-        .orderBy(asc(grades.orderIndex));
-
-      // Las evaluaciones del arte y los intentos calificados son los mismos
-      // para todos: una sola consulta en vez de una por estudiante.
-      const evalsArte = await db
-        .select({ id: evaluations.id })
-        .from(evaluations)
-        .where(eq(evaluations.martialArtId, martialArtId));
-      const calificados =
-        evalsArte.length && mats.length
-          ? await db
-              .select({ studentUserId: attempts.studentUserId })
-              .from(attempts)
-              .where(
-                and(
-                  eq(attempts.status, 'CALIFICADO'),
-                  inArray(attempts.evaluationId, evalsArte.map((e) => e.id)),
-                  inArray(attempts.studentUserId, mats.map((m) => m.studentUserId)),
-                ),
-              )
-          : [];
-      const completadasPor = new Map<string, number>();
-      for (const c of calificados) {
-        completadasPor.set(c.studentUserId, (completadasPor.get(c.studentUserId) ?? 0) + 1);
-      }
-
-      const filas = [];
-      for (const m of mats) {
-        const progreso = await progresoContenido(
-          db,
-          m.studentUserId,
-          martialArtId,
-          m.currentGradeId,
-        );
-        const [ultimoAvance] = await db
-          .select()
-          .from(gradeAdvancements)
-          .where(eq(gradeAdvancements.enrollmentId, m.id))
-          .orderBy(desc(gradeAdvancements.advancedAt))
-          .limit(1);
-        filas.push({
-          ...m,
-          progresoContenido: progreso,
-          evaluacionesCompletadas: completadasPor.get(m.studentUserId) ?? 0,
-          ultimoAvance: ultimoAvance?.advancedAt ?? null,
-        });
-      }
-      return filas;
+        .innerJoin(academyUsers, eq(academyUsers.ecosystemUserId, enrollments.studentUserId))
+        .where(
+          and(
+            eq(enrollments.clubId, club.id),
+            eq(enrollments.martialArtId, arte.id),
+            eq(enrollments.isActive, true),
+          ),
+        )
+        .orderBy(asc(academyUsers.fullName));
+      // Quien no tiene cinturón va con los del primero, igual que en lo que ve.
+      const filas = todas
+        .map((f) => ({ ...f, va: porElQueVa(arte, f.matricula.currentGradeId) }))
+        .filter((f) => !gradeId || f.va?.id === gradeId)
+        .sort((a, b) => (a.va?.orderIndex ?? 0) - (b.va?.orderIndex ?? 0));
+      const progreso = await comoVan(db, club.id, arte, filas.map((f) => f.matricula));
+      return filas.map(({ matricula, fullName, email, avatarUrl }, i) => ({
+        id: matricula.id,
+        studentUserId: matricula.studentUserId,
+        fullName,
+        email,
+        avatarUrl,
+        cinturon: matricula.beltName,
+        grado: arte.grados.find((g) => g.id === matricula.currentGradeId) ?? null,
+        ...progreso[i],
+      }));
     },
   );
 
   // ── GET /notas — libreta de calificaciones del PROPIO estudiante ──────────
-  // Todas sus notas: intentos de evaluaciones (con la observación general del
-  // maestro) y análisis de figuras, en un solo lugar.
+  // Todas sus notas en el club: intentos de evaluaciones, con la observación
+  // general del maestro.
   app.get('/notas', { preHandler: requireAcademy() }, async (req) => {
     const db = req.server.db;
-    const sub = req.user!.sub;
+    const { club, sub } = req.academy!;
     const filas = await db
       .select({
         id: attempts.id,
@@ -476,79 +435,31 @@ export async function progressRoutes(app: FastifyInstance) {
       .from(attempts)
       .innerJoin(evaluations, eq(evaluations.id, attempts.evaluationId))
       .innerJoin(martialArts, eq(martialArts.id, evaluations.martialArtId))
-      .where(eq(attempts.studentUserId, sub))
+      .where(and(eq(evaluations.clubId, club.id), eq(attempts.studentUserId, sub)))
       .orderBy(desc(attempts.submittedAt));
     return { evaluaciones: filas };
   });
 
   // ── GET /users/:id/academy-summary — perfil unificado (RF-ACA-04) ─────────
-  // Lo consume el portal del ecosystem. Acceso: el propio usuario, el super
-  // admin (token de servicio) o un maestro/admin de Academy.
-  app.get('/users/:id/academy-summary', { preHandler: requireAuth() }, async (req, reply) => {
+  // Cómo va una persona en el club: la suya, o la de un alumno para quien
+  // enseña en él. La consumirá el portal.
+  app.get('/users/:id/academy-summary', { preHandler: requireAcademy() }, async (req, reply) => {
     const { id } = req.params as { id: string };
     if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
-    const u = req.user!;
     const db = req.server.db;
-    if (!u.is_super_admin && u.sub !== id) {
-      // Rol EFECTIVO (el rol local asignado por el admin prevalece sobre el
-      // token): un maestro promovido solo localmente también puede consultar.
-      const [local] = await db
-        .select({ localRole: academyUsers.localRole })
-        .from(academyUsers)
-        .where(eq(academyUsers.ecosystemUserId, u.sub))
-        .limit(1);
-      const rol = rolEfectivo(u, local ?? { localRole: null });
-      if (rol !== 'teacher' && rol !== 'admin') {
-        return reply.code(403).send({ error: 'No puedes ver el resumen de otra persona.' });
-      }
+    const { club, sub, rol } = req.academy!;
+    if (id !== sub && rol === 'student') {
+      return reply.code(403).send({ error: 'No puedes ver el resumen de otra persona.' });
     }
-    const mats = await db
-      .select()
-      .from(enrollments)
-      .where(eq(enrollments.studentUserId, id));
-
     const artes = [];
-    for (const m of mats) {
-      const [arte] = await db
-        .select()
-        .from(martialArts)
-        .where(eq(martialArts.id, m.martialArtId))
-        .limit(1);
-      const [grado] = await db
-        .select()
-        .from(grades)
-        .where(eq(grades.id, m.currentGradeId))
-        .limit(1);
-      const evalsArte = await db
-        .select({ id: evaluations.id })
-        .from(evaluations)
-        .where(eq(evaluations.martialArtId, m.martialArtId));
-      const completadas = evalsArte.length
-        ? await db
-            .select({ id: attempts.id })
-            .from(attempts)
-            .where(
-              and(
-                eq(attempts.studentUserId, id),
-                eq(attempts.status, 'CALIFICADO'),
-                inArray(attempts.evaluationId, evalsArte.map((e) => e.id)),
-              ),
-            )
-        : [];
-      const [ultimoAvance] = await db
-        .select()
-        .from(gradeAdvancements)
-        .where(eq(gradeAdvancements.enrollmentId, m.id))
-        .orderBy(desc(gradeAdvancements.advancedAt))
-        .limit(1);
-
+    for (const { matricula, arte } of await matriculasDe(db, club.id, id)) {
+      const [va] = await comoVan(db, club.id, arte, [matricula]);
       artes.push({
-        arteMarcial: arte?.name ?? null,
-        cinturonActual: grado?.name ?? null,
-        grupoCinturon: grado?.groupName ?? null,
-        evaluacionesCompletadas: completadas.length,
-        ultimoAvanceDeGrado: ultimoAvance?.advancedAt ?? null,
-        matriculadoEl: m.createdAt,
+        arteMarcial: arte.name,
+        cinturonActual: matricula.beltName,
+        evaluacionesCompletadas: va.evaluacionesCompletadas,
+        ultimoAvanceDeGrado: va.ultimoAvance?.fecha ?? null,
+        matriculadoEl: matricula.createdAt,
       });
     }
     return { userId: id, artes };

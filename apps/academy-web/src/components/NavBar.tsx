@@ -1,62 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import {
-  cerrarSesion,
   obtenerToken,
   getNotificacionesAPI,
   marcarLeidasAPI,
-  getMeAPI,
+  PORTAL_URL,
+  type Me,
   type Notificacion,
 } from '@/lib/api';
+import { abrirClub } from '@/lib/club';
+import { useI18n, type ClaveTexto } from '@/lib/i18n';
 import { Avatar } from '@/components/Avatar';
-import {
-  getSesion,
-  getRolEfectivo,
-  limpiarRolCache,
-  etiquetaRol,
-  type Sesion,
-} from '@/lib/session';
-
-const PORTAL_URL =
-  process.env.NEXT_PUBLIC_ECOSYSTEM_PORTAL_URL || 'http://localhost:3000';
-
-/**
- * El símbolo de encendido de «Salir», dibujado en vez de escrito.
- *
- * Antes era el carácter ⏻ (U+23FB): no es un emoji, es un símbolo técnico que
- * casi ninguna fuente de Android trae, así que en el celular el botón salía
- * con el cuadrito de «glifo que no tengo» delante del texto. Un SVG se ve
- * igual en todos lados y hereda el color del botón. Es el mismo trazo que el
- * de Membresías y el del portal, a propósito.
- */
-function IconoSalir() {
-  return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.4"
-      strokeLinecap="round"
-      aria-hidden="true"
-      focusable="false"
-      style={{ flexShrink: 0 }}
-    >
-      <path d="M12 2.8v9.4" />
-      <path d="M6.3 6.3a8 8 0 1 0 11.4 0" />
-    </svg>
-  );
-}
+import { BotonSalir } from '@/components/BotonSalir';
+import { claveDelRol, getSesion, leToca, type Sesion } from '@/lib/session';
 
 /**
  * La cuadrícula de aplicaciones, dibujada y no escrita.
  *
  * Aquí ponía «⇱ Mis aplicaciones», y ese ⇱ (U+21F1) es exactamente el mismo
- * error que el ⏻ de arriba: un símbolo técnico que casi ninguna fuente de
+ * error que el ⏻ de «Salir»: un símbolo técnico que casi ninguna fuente de
  * Android trae, así que en el celular el botón salía con el cuadrito de
  * «glifo que no tengo» delante del texto. Un SVG se ve igual en todos lados y
  * hereda el color.
@@ -87,30 +52,26 @@ function IconoEcosistema() {
  * Barra de navegación de Academy: enlaces por rol efectivo (la API decide),
  * «Mis aplicaciones» como salida al ecosistema y «Salir» SIEMPRE diferenciado.
  * En móvil todo vive en el menú de hamburguesa.
+ *
+ * Mientras no se sabe quién es (`yo`), se ve con lo que dice el pase: la
+ * salida está desde el primer momento, aunque la API tarde.
  */
-export function NavBar() {
-  const router = useRouter();
+export function NavBar({ yo }: { yo: Me | null }) {
+  const { t } = useI18n();
   const pathname = usePathname();
   const [sesion, setSesion] = useState<Sesion | null>(null);
-  const [rol, setRol] = useState<string | null>(null);
   const [abierto, setAbierto] = useState(false);
   const [notifs, setNotifs] = useState<Notificacion[]>([]);
   const [noLeidas, setNoLeidas] = useState(0);
   const [campana, setCampana] = useState(false);
   const [masAbierto, setMasAbierto] = useState(false);
-  const [miFoto, setMiFoto] = useState<string | null>(null);
 
   useEffect(() => {
     setAbierto(false); // al navegar se cierra el menú móvil
     setCampana(false);
     setMasAbierto(false);
-    const s = obtenerToken() ? getSesion() : null;
-    setSesion(s);
-    if (s) {
-      void getRolEfectivo().then(setRol);
-      void getMeAPI()
-        .then((me) => setMiFoto(me.usuario.avatarUrl ?? null))
-        .catch(() => undefined);
+    setSesion(getSesion());
+    if (obtenerToken()) {
       getNotificacionesAPI()
         .then((r) => {
           setNotifs(r.notificaciones);
@@ -133,30 +94,29 @@ export function NavBar() {
     }
   }
 
-  if (pathname === '/login') return null;
   if (!sesion) return null;
 
+  const rol = yo?.rol ?? null;
   const esMaestro = rol === 'teacher' || rol === 'admin';
-  const esAdmin = rol === 'admin';
+  const variosClubes = yo !== null && yo.clubes.length > 1;
   // La barra muestra POCOS enlaces primarios según el rol; el resto vive en el
   // menú «Más ▾» (escritorio) o en la hamburguesa (móvil): nadie se pierde.
-  const links: { href: string; etiqueta: string; visible: boolean; primario: boolean }[] = [
-    { href: '/tablero', etiqueta: 'Tablero', visible: true, primario: true },
-    { href: '/maestro', etiqueta: 'Panel del maestro', visible: esMaestro, primario: true },
-    { href: '/admin', etiqueta: 'Administración', visible: esAdmin, primario: true },
-    { href: '/aprender', etiqueta: 'Aprender', visible: true, primario: !esMaestro },
-    { href: '/evaluaciones', etiqueta: 'Evaluaciones', visible: true, primario: !esMaestro },
-    { href: '/figuras', etiqueta: 'Figuras', visible: true, primario: false },
-    { href: '/notas', etiqueta: 'Mis notas', visible: true, primario: false },
-    { href: '/calendario', etiqueta: 'Calendario', visible: true, primario: false },
-    { href: '/progreso', etiqueta: 'Mi progreso', visible: true, primario: false },
+  const links: { href: string; clave: ClaveTexto; primario: boolean }[] = [
+    { href: '/tablero', clave: 'menu.tablero', primario: true },
+    { href: '/maestro', clave: 'menu.maestro', primario: true },
+    { href: '/admin', clave: 'menu.admin', primario: true },
+    { href: '/aprender', clave: 'menu.aprender', primario: !esMaestro },
+    { href: '/evaluaciones', clave: 'menu.evaluaciones', primario: !esMaestro },
+    { href: '/figuras', clave: 'menu.figuras', primario: false },
+    { href: '/notas', clave: 'menu.notas', primario: false },
+    { href: '/calendario', clave: 'menu.calendario', primario: false },
+    { href: '/progreso', clave: 'menu.progreso', primario: false },
   ];
-  const visibles = links.filter((l) => l.visible);
+  const visibles = yo ? links.filter((l) => leToca(l.href, yo.rol)) : [];
   const primarios = visibles.filter((l) => l.primario);
   const secundarios = visibles.filter((l) => !l.primario);
 
-  const activo = (href: string) =>
-    href === '/' ? pathname === '/' : pathname.startsWith(href);
+  const activo = (href: string) => pathname.startsWith(href);
 
   const itemNav = (l: (typeof links)[number], enMenu = false) => (
     <Link
@@ -175,7 +135,7 @@ export function NavBar() {
           : { color: 'var(--text-muted)' }),
       }}
     >
-      {l.etiqueta}
+      {t(l.clave)}
     </Link>
   );
 
@@ -194,25 +154,13 @@ export function NavBar() {
     <a
       href={`${PORTAL_URL}/dashboard`}
       className={enMenu ? 'btn btn-outline' : 'btn btn-outline btn-sm'}
-      title="Tu cuenta, tu club y todas tus aplicaciones"
+      title={t('menu.ecosistemaAyuda')}
       // El espacio con «Salir» lo pone ahora el contenedor de los dos, para que
       // sea UNA distancia y no la suma de dos márgenes que hay que calcular.
     >
-      <IconoEcosistema /> Ir a DINAMYT
+      <IconoEcosistema /> {t('menu.ecosistema')}
     </a>
   );
-
-  function salir() {
-    // `void`: el pase local se borra dentro de `cerrarSesion` ANTES de salir a
-    // la red, así que la pantalla puede cambiar ya. Esperar a que el ecosystem
-    // conteste solo conseguiría que «salir» se quedara colgado cuando la API
-    // está lenta.
-    void cerrarSesion();
-    limpiarRolCache();
-    setSesion(null);
-    setAbierto(false);
-    router.replace('/login');
-  }
 
   return (
     <header
@@ -235,7 +183,7 @@ export function NavBar() {
         }}
       >
         <Link
-          href="/"
+          href="/tablero"
           style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -267,7 +215,7 @@ export function NavBar() {
                   fontWeight: 600,
                 }}
               >
-                Más ▾
+                {t('menu.mas')} ▾
               </button>
               {masAbierto && (
                 <div
@@ -296,8 +244,8 @@ export function NavBar() {
             <button
               onClick={() => void abrirCampana()}
               className="btn btn-outline btn-sm"
-              aria-label="Notificaciones"
-              title="Notificaciones"
+              aria-label={t('menu.avisos')}
+              title={t('menu.avisos')}
             >
               🔔
               {noLeidas > 0 && (
@@ -335,14 +283,20 @@ export function NavBar() {
               >
                 {notifs.length === 0 ? (
                   <p className="muted" style={{ fontSize: '0.85rem', padding: '0.5rem' }}>
-                    Sin notificaciones todavía.
+                    {t('menu.sinAvisos')}
                   </p>
                 ) : (
                   notifs.map((n) => (
                     <Link
                       key={n.id}
                       href={n.link ?? '/tablero'}
-                      onClick={() => setCampana(false)}
+                      onClick={(e) => {
+                        setCampana(false);
+                        if (yo && n.clubId !== yo.club.id) {
+                          e.preventDefault();
+                          abrirClub(n.clubId, n.link ?? undefined);
+                        }
+                      }}
                       style={{
                         display: 'block',
                         padding: '0.5rem 0.6rem',
@@ -360,6 +314,7 @@ export function NavBar() {
                         </span>
                       )}
                       <span className="muted mono" style={{ fontSize: '0.65rem' }}>
+                        {variosClubes && `${n.clubName} · `}
                         {new Date(n.createdAt).toLocaleString('es-CO', {
                           day: '2-digit',
                           month: 'short',
@@ -374,37 +329,48 @@ export function NavBar() {
             )}
           </div>
           <div className="nav-user" style={{ alignItems: 'center', gap: '0.5rem' }}>
-            <Avatar src={miFoto} nombre={sesion.fullName || sesion.email} size={32} />
+            <Avatar src={yo?.usuario.avatarUrl} nombre={sesion.fullName || sesion.email} size={32} />
             <span className="muted" style={{ fontSize: '0.72rem', textAlign: 'right', whiteSpace: 'nowrap' }}>
               <span style={{ display: 'block', fontWeight: 600, color: 'var(--text)' }}>
                 {sesion.fullName || sesion.email}
               </span>
               <span style={{ color: 'var(--gold)' }}>
-                {etiquetaRol(rol, sesion.isSuperAdmin)}
+                {t(claveDelRol(rol, sesion.isSuperAdmin))}
               </span>
             </span>
             {linkApps()}
-            {/* Salir se distingue del resto: única acción destructiva */}
-            <button
-              onClick={salir}
-              className="btn btn-danger btn-sm"
-              title="Cerrar sesión"
-              style={{ whiteSpace: 'nowrap' }}
-            >
-              <IconoSalir /> Salir
-            </button>
+            <BotonSalir className="btn btn-danger btn-sm" />
           </div>
 
           <button
             onClick={() => setAbierto(!abierto)}
             className="nav-burger btn btn-outline btn-sm"
-            aria-label={abierto ? 'Cerrar menú' : 'Abrir menú'}
+            aria-label={t(abierto ? 'menu.cerrar' : 'menu.abrir')}
             aria-expanded={abierto}
           >
             {abierto ? '✕' : '☰'}
           </button>
         </div>
       </div>
+
+      {variosClubes && (
+        <div className="barra-club">
+          <label htmlFor="club-abierto" className="muted">
+            {t('club.estasEn')}
+          </label>
+          <select
+            id="club-abierto"
+            value={yo.club.id}
+            onChange={(e) => abrirClub(e.target.value)}
+          >
+            {yo.clubes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {abierto && (
         <nav
@@ -418,7 +384,7 @@ export function NavBar() {
           <p className="muted" style={{ fontSize: '0.72rem', padding: '0 0.75rem 0.5rem' }}>
             {sesion.fullName || sesion.email} ·{' '}
             <span style={{ color: 'var(--gold)' }}>
-              {etiquetaRol(rol, sesion.isSuperAdmin)}
+              {t(claveDelRol(rol, sesion.isSuperAdmin))}
             </span>
           </p>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
@@ -433,9 +399,7 @@ export function NavBar() {
                 es decoración: es el margen de un dedo en un teléfono. */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               {linkApps(true)}
-              <button onClick={salir} className="btn btn-danger">
-                <IconoSalir /> Salir
-              </button>
+              <BotonSalir />
             </div>
           </div>
         </nav>

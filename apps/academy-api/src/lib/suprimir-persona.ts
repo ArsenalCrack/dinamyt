@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
@@ -7,6 +7,8 @@ import {
   announcements,
   answers,
   attempts,
+  clubMembers,
+  clubs,
   contentViews,
   enrollments,
   figureAttempts,
@@ -14,9 +16,9 @@ import {
   notifications,
   questionBank,
   teacherMartialArts,
-  teacherRequests,
   type Db,
 } from '@dinamyt/academy-db';
+import type { Clubes } from './clubes';
 import {
   ARCHIVO_DE_UNA_PERSONA,
   CARPETA_DE_RESULTADOS,
@@ -39,7 +41,8 @@ export const NOMBRE_BORRADA = 'PERSONA ELIMINADA';
  * Como alumno: intentos y respuestas, vistas, matrículas con su historial de
  * grados, figuras enviadas y el aviso que cada entrega le dejó al maestro
  * (lleva su nombre). Como maestro: sus asignaciones y su banco de preguntas.
- * De todos: avisos, actividad, solicitudes y su fila de `academy_users`.
+ * De todos: avisos, actividad, lo que era en cada club y su fila de
+ * `academy_users`.
  *
  * ── Qué se queda ──
  *
@@ -49,6 +52,15 @@ export const NOMBRE_BORRADA = 'PERSONA ELIMINADA';
  * rindieron. Por lo mismo, en el avance de grado de otro alumno su nombre
  * pasa a `NOMBRE_BORRADA`.
  *
+ * ── Que no vuelva ──
+ *
+ * Quien esté trayendo del portal uno de sus clubes la tiene en lo que trae, y
+ * volvería a escribirla. Con los clubes bloqueados se espera a la copia que ya
+ * esté escribiendo, y con `olvidar` se tiran las que falten.
+ *
+ * Qué archivos eran suyos lo dice cada fila al borrarse. Mirarlo antes dejaría
+ * en el disco el certificado que alguien cambie en medio.
+ *
  * Idempotente: la segunda vez no encuentra nada y no falla.
  */
 export interface LoSuyoEnDisco {
@@ -56,10 +68,26 @@ export interface LoSuyoEnDisco {
   carpetas: string[];
 }
 
-export async function suprimirPersona(db: Db, ecoSub: string): Promise<LoSuyoEnDisco> {
+export async function suprimirPersona(
+  db: Db,
+  clubes: Pick<Clubes, 'olvidar'>,
+  ecoSub: string,
+): Promise<LoSuyoEnDisco> {
   return db.transaction(async (tx) => {
     const archivos: string[] = [];
     const carpetas: string[] = [];
+
+    const donde = tx
+      .select({ id: clubMembers.clubId })
+      .from(clubMembers)
+      .where(eq(clubMembers.userId, ecoSub));
+    const susClubes = await tx
+      .select({ id: clubs.id })
+      .from(clubs)
+      .where(inArray(clubs.id, donde))
+      .orderBy(asc(clubs.id))
+      .for('no key update');
+    for (const { id } of susClubes) clubes.olvidar(id);
 
     const intentos = await tx
       .select({ id: attempts.id })
@@ -67,14 +95,13 @@ export async function suprimirPersona(db: Db, ecoSub: string): Promise<LoSuyoEnD
       .where(eq(attempts.studentUserId, ecoSub));
     const idsIntentos = intentos.map((i) => i.id);
     if (idsIntentos.length > 0) {
-      const evidencias = await tx
-        .select({ url: answers.evidenceUrl })
-        .from(answers)
-        .where(and(inArray(answers.attemptId, idsIntentos), isNotNull(answers.evidenceUrl)));
-      await tx.delete(answers).where(inArray(answers.attemptId, idsIntentos));
+      const respuestas = await tx
+        .delete(answers)
+        .where(inArray(answers.attemptId, idsIntentos))
+        .returning({ evidencia: answers.evidenceUrl });
       await tx.delete(attempts).where(inArray(attempts.id, idsIntentos));
       // Un archivo que otra respuesta todavía nombra no es solo suyo.
-      const suyas = [...new Set(evidencias.map((e) => e.url!))];
+      const suyas = [...new Set(respuestas.flatMap((r) => r.evidencia ?? []))];
       const deOtros =
         suyas.length === 0
           ? []
@@ -97,30 +124,23 @@ export async function suprimirPersona(db: Db, ecoSub: string): Promise<LoSuyoEnD
       .where(eq(enrollments.studentUserId, ecoSub));
     const idsMatriculas = matriculas.map((m) => m.id);
     if (idsMatriculas.length > 0) {
-      const certificados = await tx
-        .select({ url: gradeAdvancements.certificateUrl })
-        .from(gradeAdvancements)
-        .where(
-          and(
-            inArray(gradeAdvancements.enrollmentId, idsMatriculas),
-            isNotNull(gradeAdvancements.certificateUrl),
-          ),
-        );
-      archivos.push(...certificados.map((c) => c.url!));
-      await tx.delete(gradeAdvancements).where(inArray(gradeAdvancements.enrollmentId, idsMatriculas));
+      const ascensos = await tx
+        .delete(gradeAdvancements)
+        .where(inArray(gradeAdvancements.enrollmentId, idsMatriculas))
+        .returning({ certificado: gradeAdvancements.certificateUrl });
+      archivos.push(...ascensos.flatMap((a) => a.certificado ?? []));
       await tx.delete(enrollments).where(inArray(enrollments.id, idsMatriculas));
     }
 
     const figuras = await tx
-      .select({ id: figureAttempts.id, video: figureAttempts.videoPath })
-      .from(figureAttempts)
-      .where(eq(figureAttempts.studentUserId, ecoSub));
+      .delete(figureAttempts)
+      .where(eq(figureAttempts.studentUserId, ecoSub))
+      .returning({ id: figureAttempts.id, video: figureAttempts.videoPath });
     for (const f of figuras) {
       // El reporte y el video anotado viven dentro de su carpeta de resultados.
       archivos.push(f.video);
       carpetas.push(carpetaResultados(f.id));
     }
-    await tx.delete(figureAttempts).where(eq(figureAttempts.studentUserId, ecoSub));
 
     await tx.delete(teacherMartialArts).where(eq(teacherMartialArts.teacherUserId, ecoSub));
     await tx
@@ -139,7 +159,7 @@ export async function suprimirPersona(db: Db, ecoSub: string): Promise<LoSuyoEnD
 
     await tx.delete(notifications).where(eq(notifications.userId, ecoSub));
     await tx.delete(activityLog).where(eq(activityLog.userId, ecoSub));
-    await tx.delete(teacherRequests).where(eq(teacherRequests.userId, ecoSub));
+    await tx.delete(clubMembers).where(eq(clubMembers.userId, ecoSub));
     await tx.delete(academyUsers).where(eq(academyUsers.ecosystemUserId, ecoSub));
 
     return { archivos, carpetas };

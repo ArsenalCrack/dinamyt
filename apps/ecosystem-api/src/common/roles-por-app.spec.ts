@@ -12,6 +12,7 @@
 
 import {
   ordenarPorRango,
+  papelEnAcademy,
   propiosDeCampeonatos,
   rolGeneralDesdeCampeonatos,
   rolGeneralDesdeMembresias,
@@ -77,13 +78,30 @@ describe('Campeonatos no gana roles con esto', () => {
 });
 
 describe('Academy', () => {
-  it('el maestro y el coach enseñan', () => {
-    expect(rolParaApp('academy', null, 'maestro')).toBe('teacher');
+  it('el coach enseña', () => {
     expect(rolParaApp('academy', null, 'coach')).toBe('teacher');
   });
 
-  it('el dueño administra', () => {
+  it('el dueño y el maestro administran: los dos gestionan el club', () => {
     expect(rolParaApp('academy', null, 'owner')).toBe('admin');
+    // Quien funda su club en el portal entra como `maestro`: sin esto, ese
+    // club se queda sin nadie que administre Academy.
+    expect(rolParaApp('academy', null, 'maestro')).toBe('admin');
+  });
+
+  it('el alumno, el competidor y el miembro a secas aprenden', () => {
+    for (const rol of ['student', 'competitor', 'member'])
+      expect(rolParaApp('academy', null, rol)).toBe('student');
+  });
+
+  it('el papel puesto a mano manda, si es uno de los de Academy', () => {
+    const papel = (roleAcademy: string | null, role = 'student') =>
+      papelEnAcademy({ role, roleAcademy });
+    expect(papel('teacher')).toBe('teacher');
+    // Uno que Academy no conoce tumbaría la copia del club entero.
+    expect(papel('maestro')).toBe('student');
+    expect(papel('maestro', 'guardian')).toBeNull();
+    expect(papelEnAcademy(undefined)).toBeNull();
   });
 });
 

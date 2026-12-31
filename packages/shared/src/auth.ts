@@ -19,8 +19,19 @@ export interface JwtPayload {
    * Ej.: `["academy", "campeonatos"]`. Ver `AppScope` para los valores válidos.
    */
   app_scopes: string[];
-  /** Rol del usuario en Academy (catálogo aún abierto). */
+  /**
+   * Rol del usuario en Academy, el de la pertenencia principal. Lo enseña el
+   * portal; Academy lee `academy_clubs`.
+   */
   role_academy: string | null;
+  /**
+   * Los clubes que le abren Academy, por su nombre. `[]`: ninguno.
+   *
+   * Va por club porque Academy también: se puede tener uno con ella y otro sin
+   * ella. Qué es en cada uno lo dice `GET /academy/clubs/:id`, que mira la base
+   * y no un pase de hace media hora.
+   */
+  academy_clubs?: { id: string; name: string }[];
   /**
    * Rol del usuario en Campeonatos. Ver `CampeonatosRole` para los valores previstos.
    *

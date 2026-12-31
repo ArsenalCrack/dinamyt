@@ -9,7 +9,7 @@ export const aca = pgSchema('academy');
 
 // ── Enums del dominio ────────────────────────────────────────────────────────
 
-/** Rol LOCAL de Academy (complementa `role_academy` del token; §2.2 spec). */
+/** Lo que es una persona en un club (`club_members`). Lo decide el portal. */
 export const rolAcademyEnum = aca.enum('rol_academy', [
   'admin',
   'teacher',
@@ -35,13 +35,6 @@ export const estadoIntentoEnum = aca.enum('estado_intento', [
   'EN_CURSO',
   'ENVIADO',
   'CALIFICADO',
-]);
-
-/** Estado de una solicitud de maestro (RF-ACA-27). */
-export const estadoSolicitudEnum = aca.enum('estado_solicitud', [
-  'PENDIENTE',
-  'APROBADA',
-  'RECHAZADA',
 ]);
 
 /** Naturaleza de una evaluación: cuestionario (opción múltiple), tarea

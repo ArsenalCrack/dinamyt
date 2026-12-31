@@ -1,146 +1,123 @@
-import { eq, and } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { JwtPayload, AcademyRole } from '@dinamyt/shared';
-import { academyUsers, teacherMartialArts, type Db } from '@dinamyt/academy-db';
-import { config } from '../config';
-
-// Foto de perfil: se refresca desde el ecosystem UNA vez por sesión (~30 min),
-// con el token del propio usuario. Best-effort: si el ecosystem no responde,
-// Academy sigue funcionando con la foto que tenga.
-const VENTANA_AVATAR_MS = 30 * 60 * 1000;
-const ultimoRefresco = new Map<string, number>();
-
-/** Purga entradas expiradas para que el mapa no crezca sin límite. */
-function podarVentana(mapa: Map<string, number>, ventanaMs: number, tope = 1000) {
-  if (mapa.size <= tope) return;
-  const limite = Date.now() - ventanaMs;
-  for (const [clave, marca] of mapa) {
-    if (marca < limite) mapa.delete(clave);
-  }
-}
-
-export async function refrescarPerfilEcosystem(db: Db, sub: string, token: string) {
-  const ahora = Date.now();
-  const previo = ultimoRefresco.get(sub);
-  if (previo && ahora - previo < VENTANA_AVATAR_MS) return;
-  podarVentana(ultimoRefresco, VENTANA_AVATAR_MS);
-  ultimoRefresco.set(sub, ahora);
-  try {
-    const res = await fetch(`${config.ecosystemApiUrl}/users/${sub}/profile`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) return;
-    const perfil = (await res.json()) as { avatarUrl?: string | null };
-    if (perfil.avatarUrl !== undefined) {
-      await db
-        .update(academyUsers)
-        .set({ avatarUrl: perfil.avatarUrl ?? null, updatedAt: new Date() })
-        .where(eq(academyUsers.ecosystemUserId, sub));
-    }
-  } catch {
-    /* sin red hacia el ecosystem: se conserva la foto local */
-  }
-}
+import {
+  academyUsers,
+  clubArts,
+  clubs,
+  teacherMartialArts,
+  type Db,
+} from '@dinamyt/academy-db';
+import { artesDelClub, esUuid, type ArteDelClub } from './enrollments';
+import { Rechazo } from './rechazo';
 
 export type UsuarioLocal = typeof academyUsers.$inferSelect;
 
-const ROLES_VALIDOS: AcademyRole[] = ['admin', 'teacher', 'student'];
+/** Quién pide y desde qué club: lo que `requireAcademy` deja en la petición. */
+export interface EnAcademy {
+  /** Su id en el ecosystem, el mismo que guardan todas las tablas. */
+  sub: string;
+  usuario: UsuarioLocal;
+  /** El club abierto. Todo lo que se lee o se escribe es de él. */
+  club: Pick<typeof clubs.$inferSelect, 'id' | 'name' | 'logoUrl'>;
+  /** Lo que es en ese club, hoy, según el portal. */
+  rol: AcademyRole;
+  /** Los cinturones los da quien gestiona el club en el portal. */
+  puedeAscender: boolean;
+  /** El pase con el que entró: con él se le pide al portal lo que haga. */
+  token: string;
+}
 
 /**
- * Espejo local del usuario (RF-ACA-05): crea la fila en `academy_users` la
- * primera vez y mantiene nombre/correo sincronizados con el token, sin duplicar
- * la identidad (la cuenta vive en el ecosystem).
+ * Espejo local de la persona (RF-ACA-05): crea su fila la primera vez. El
+ * nombre, el correo y la foto los mantiene la copia del club
+ * (`copiar-club.ts`); del pase solo se toma la zona horaria.
  */
 export async function sincronizarUsuarioLocal(
   db: Db,
   payload: JwtPayload,
 ): Promise<UsuarioLocal> {
-  const [existente] = await db
-    .select()
-    .from(academyUsers)
-    .where(eq(academyUsers.ecosystemUserId, payload.sub))
-    .limit(1);
+  const suya = eq(academyUsers.ecosystemUserId, payload.sub);
+  const timezone = payload.timezone ?? null;
+  const [existente] = await db.select().from(academyUsers).where(suya).limit(1);
 
   if (!existente) {
-    const [creado] = await db
+    // Dos peticiones suyas a la vez, la primera vez que entra: gana una.
+    await db
       .insert(academyUsers)
       .values({
         ecosystemUserId: payload.sub,
         fullName: payload.fullName ?? null,
         email: payload.email ?? null,
-        timezone: payload.timezone ?? null,
+        timezone,
       })
-      .returning();
+      .onConflictDoNothing();
+    const [creado] = await db.select().from(academyUsers).where(suya).limit(1);
     return creado;
   }
 
-  if (
-    (payload.fullName && payload.fullName !== existente.fullName) ||
-    (payload.email && payload.email !== existente.email) ||
-    // La zona cambia cuando la persona viaja o se muda, y el ecosystem la
-    // vuelve a detectar en cada renovación del pase. Espejarla aquí es lo que
-    // hace que los avisos que escribe Academy salgan con SU hora.
-    (payload.timezone && payload.timezone !== existente.timezone)
-  ) {
+  // La zona cambia cuando la persona viaja o se muda, y el ecosystem la
+  // vuelve a detectar en cada renovación del pase. Espejarla aquí es lo que
+  // hace que los avisos que escribe Academy salgan con SU hora.
+  if (timezone && timezone !== existente.timezone) {
     const [actualizado] = await db
       .update(academyUsers)
-      .set({
-        fullName: payload.fullName ?? existente.fullName,
-        email: payload.email ?? existente.email,
-        timezone: payload.timezone ?? existente.timezone,
-        updatedAt: new Date(),
-      })
-      .where(eq(academyUsers.id, existente.id))
+      .set({ timezone, updatedAt: new Date() })
+      .where(suya)
       .returning();
     return actualizado;
   }
-
   return existente;
 }
 
 /**
- * Rol efectivo en Academy: el rol LOCAL asignado por el admin prevalece sobre
- * el `role_academy` del token; sin ninguno, se asume estudiante. El super
- * admin del ecosistema opera como admin de Academy. El ecosystem emite como
- * `role_academy` el rol de la MEMBRESÍA de la org (maestro/owner/student…),
- * así que aquí se normaliza al catálogo local (admin/teacher/student).
+ * Lo que enseña cada maestro del club (RF-ACA-09), de las artes que el club da
+ * hoy. Quien no sale las enseña todas: también quien solo tenía una que el club
+ * dejó, que si no se quedaría sin ninguna.
  */
-export function rolEfectivo(
-  payload: JwtPayload,
-  usuario: Pick<UsuarioLocal, 'localRole'>,
-): AcademyRole {
-  if (payload.is_super_admin) return 'admin';
-  if (usuario.localRole) return usuario.localRole;
-  const delToken = (payload.role_academy ?? '').toLowerCase();
-  if (delToken === 'admin' || delToken === 'owner') return 'admin';
-  if (delToken === 'teacher' || delToken === 'maestro' || delToken === 'coach') {
-    return 'teacher';
-  }
-  return ROLES_VALIDOS.includes(delToken as AcademyRole)
-    ? (delToken as AcademyRole)
-    : 'student';
-}
-
-/**
- * ¿El maestro está asignado a este arte marcial (RF-ACA-09)? Los admin
- * gestionan todas las artes sin asignación explícita.
- */
-export async function esMaestroDe(
-  db: Db,
-  rol: AcademyRole,
-  userId: string,
-  martialArtId: string,
-): Promise<boolean> {
-  if (rol === 'admin') return true;
-  if (rol !== 'teacher') return false;
-  const [fila] = await db
-    .select({ id: teacherMartialArts.id })
+export async function asignadasEn(db: Db, clubId: string): Promise<Map<string, string[]>> {
+  const filas = await db
+    .select({
+      maestro: teacherMartialArts.teacherUserId,
+      arte: teacherMartialArts.martialArtId,
+    })
     .from(teacherMartialArts)
-    .where(
+    .innerJoin(
+      clubArts,
       and(
-        eq(teacherMartialArts.teacherUserId, userId),
-        eq(teacherMartialArts.martialArtId, martialArtId),
+        eq(clubArts.clubId, teacherMartialArts.clubId),
+        eq(clubArts.martialArtId, teacherMartialArts.martialArtId),
       ),
     )
-    .limit(1);
-  return !!fila;
+    .where(and(eq(teacherMartialArts.clubId, clubId), eq(clubArts.isActive, true)));
+  const asignadas = new Map<string, string[]>();
+  for (const { maestro, arte } of filas)
+    asignadas.set(maestro, [...(asignadas.get(maestro) ?? []), arte]);
+  return asignadas;
+}
+
+/** Quien administra enseña todas; un maestro, las que le asignaron, o todas si
+ *  no le asignaron ninguna. */
+export const laEnsena = (rol: AcademyRole, suyas: string[] | undefined, arteId: string) =>
+  rol === 'admin' || (suyas?.includes(arteId) ?? true);
+
+/** Las artes del club que enseña quien pregunta, con sus cinturones. */
+export async function artesDelMaestro(
+  db: Db,
+  { sub, club, rol }: EnAcademy,
+): Promise<ArteDelClub[]> {
+  if (rol === 'student') return [];
+  const suyas = (await asignadasEn(db, club.id)).get(sub);
+  return (await artesDelClub(db, club.id)).filter((a) => laEnsena(rol, suyas, a.id));
+}
+
+/** Lo de un arte lo ve y lo toca quien lo enseña en el club abierto. */
+export async function exigirMaestroDe(
+  db: Db,
+  quien: EnAcademy,
+  martialArtId: string | undefined,
+): Promise<ArteDelClub> {
+  if (!esUuid(martialArtId)) throw new Rechazo(400, 'martialArtId es obligatorio.');
+  const arte = (await artesDelMaestro(db, quien)).find((a) => a.id === martialArtId);
+  if (!arte) throw new Rechazo(403, 'No enseñas esa arte marcial en este club.');
+  return arte;
 }

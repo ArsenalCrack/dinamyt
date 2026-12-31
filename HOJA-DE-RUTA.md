@@ -25,7 +25,7 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 | Portal + identidad | En la VPS con `dee4712` (27 dic): el catálogo de artes y cinturones, un cinturón por arte (migración 0026) y los avisos del plan vencido (`OPERAR.md` §4.5). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
 | Campeonatos | En la VPS con `ed14e83` (30 dic): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y la elección del reglamento y las artes al crear un campeonato (`OPERAR.md` §4.13-bis) |
 | Membresías | En la VPS con `84c696d` (29 dic): las artes del club, un cinturón por arte (migración 0023), el reloj de avisos, que se salta los clubes en pausa, y la pantalla del plan vencido |
-| Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS. En código, entera: 28/28 pruebas (con el borrado de cuentas) |
+| Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS *(29 dic)*. En código, entera y separada por clubes: las artes, los cinturones y la gente salen del portal (`OPERAR.md` §4.14) |
 | Fotos en disco | **Encendidas**: `MEDIA_PUBLIC_URL` y `MEDIA_DIR` puestos, 30 imágenes en `/srv/dinamyt-media`. Las sirve Node, no Caddy |
 | Respaldos diarios | **Funcionan desde el 13 oct**: `dinamyt-respaldo.timer` a las 03:00. El primero pesa 718 KB (53 tablas con datos, `pg_restore` lo lee) y lleva 30 archivos de 30. La copia fuera del servidor es **automática desde el 15 oct**: una tarea de Windows en tu PC, los domingos, que guarda 8 (`OPERAR.md` §2.5) |
 | Secretos de sync por app | **Puestos el 15 oct**: las dos parejas con la misma huella. Falta quitar el compartido (tarea 5) |
@@ -49,7 +49,7 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 | 4 | [Lo que queda de las fotos](#4--lo-que-queda-de-las-fotos) | Servidor | 20 min |
 | 5 | [Un secreto de sincronización por app](#5--un-secreto-de-sincronización-por-app--falta-quitar-el-compartido) | **Tú**: quitar el compartido | 5 min, desde el 16 oct |
 | 6 | [La CSP, de informe a estricta](#6--la-csp-de-informe-a-estricta) | **Tú**: mirar informes; yo, corregir | Desde el 3 oct |
-| 7 | [**Encender Academy**](#7--encender-academy) | Pruebas + servidor | 1–2 días, y una semana de uso |
+| 7 | [**Encender Academy**](#7--encender-academy) | Decisiones tuyas + código + servidor | Días, y una semana de uso |
 | 8 | [**Traducir lo que falta**](#8--traducir-lo-que-falta) | Código | Por pantallas |
 | 9 | [Fase 2: precios y plan gratuito](#9--fase-2) | Negocio + código | Semanas |
 | 10 | [Deuda pequeña](#10--deuda-pequeña) | Varios | Cuando toque |
@@ -318,7 +318,8 @@ Faltan:
   artes, empezando por taekwondo.
 - **La limpieza de la fase 2**, una versión después: en Membresías, quitar lo que
   quedó por si había que volver atrás. Qué, en el plan.
-- **Fase 4, Academy** lee el mismo catálogo antes de encenderse (tarea 7).
+- **Fase 4, Academy** ya lee el mismo catálogo en el código; llega a producción al
+  encenderla (tarea 7).
 
 **Hecho cuando:** un club de taekwondo usa Membresías y Campeonatos con sus
 cinturones y su reglamento, y uno de hapkido no nota la diferencia. Entonces se
@@ -477,44 +478,41 @@ nonces si compensan.
 ## 7 · Encender Academy
 
 **Lo que hay hoy:** código completo contra los RF-ACA-01…28 del documento de
-requisitos (`DINAMYT_Academy_DocumentoPrincipal_v2.docx`): artes marciales y
-programas, contenidos por grado con bloqueo de lo superior, evaluaciones de
-opción múltiple y de evidencia con nota ponderada, avance de grado con historial
-inmutable, certificados, tablero del maestro, notas, calendario, avisos,
-administración y reportes. **28/28 pruebas en verde** contra PGlite (15 oct). El
-login va contra el ecosistema; Academy no tiene contraseñas propias.
+requisitos (`DINAMYT_Academy_DocumentoPrincipal_v2.docx`), recorrido en local como
+dueño, maestro, coach y alumno, con clubes de hapkido y de taekwondo. Cómo
+funciona, en `OPERAR.md` §4.14.
 
-**Lo que no hay:** ni un solo byte en la VPS (`OPERAR.md` §4.14), el botón del
-portal apagado (`ACADEMY_EN_EL_PORTAL = false`), y el microservicio de figuras
-sin receta de despliegue.
+**Lo que no hay:** ni un solo byte en la VPS, el botón del portal apagado
+(`ACADEMY_EN_EL_PORTAL = false`), y el microservicio de figuras sin receta de
+despliegue.
 
-### A · Recorrerla en local, antes de tocar el servidor
+### A · Lo que falta en el código, en este orden
 
-1. Con las APIs apagadas: `pnpm --filter @dinamyt/academy-db db:local:setup`.
-2. Levantar `ecosystem-api`, `ecosystem-portal`, `academy-api`, `academy-web` y,
-   si se va a probar figuras, `academy-figuras` (están en
-   `.claude/launch.json`).
-3. Con `profesor@dinamyt.com` y `estudiante@dinamyt.com` (`Demo1234!`),
-   recorrer el ciclo completo y **apuntar aquí cada cosa que falle o falte**:
-   - admin: asignarle Hapkido al maestro (**Admin → Artes marciales →
-     Maestros**; sin eso no puede publicar), suspender y restaurar a alguien,
-     aprobar una solicitud de maestro, mirar los reportes;
-   - maestro: un contenido por grado de cada tipo (PDF, imagen, YouTube, texto),
-     una evaluación con preguntas de opción múltiple y una de evidencia, con
-     fecha de vencimiento; calificar la evidencia; aprobar un avance de grado;
-     subir una figura de referencia;
-   - alumno: que solo vea su grado y los anteriores, que el contenido quede
-     marcado como visto, responder, entregar tarde dentro de la gracia de 5
-     min, ver su progreso, sus notas, su historial y su certificado; grabar una
-     figura y recibir las correcciones con marcas de tiempo;
-   - el salto desde el portal por `#token=` y la vuelta con «Ir a DINAMYT».
+1. **Los archivos, solo con sesión** (mediano). `/files/*` se los da a quien tenga
+   la dirección: la tarea de una alumna, su certificado, un video del programa. Los
+   de una unidad o una figura siguen ahí aunque el maestro la elimine. Y que
+   `public/sw.js` deje de guardar en el navegador cualquier `.png` del dominio, porque
+   esas tareas lo son.
+2. **La privacidad** (pequeño): todo el 0.3.
+3. **Fallos pequeños:**
+   - en el celular, las tablas del maestro se deslizan de lado y «Ascender» queda
+     fuera de la vista;
+   - el aviso de una evaluación dice «Cuestionario nueva» (`routes/evaluations.ts`);
+   - «Mis notas» deja un «·» suelto cuando no hubo evidencias (`notas/page.tsx`);
+   - «Figuras» habla de «Katas» y de «MediaPipe + DTW» (`figuras/page.tsx`);
+   - editar una evaluación no comprueba los intentos ni el peso
+     (`PATCH /evaluations/:id`).
+4. **Los videos y los respaldos** (pequeño). La app promete 300 MB por video y
+   Cloudflare corta cada envío a los 100 (planes Free y Pro). Y el respaldo empaqueta
+   `/srv/uploads` entero y guarda 14 días: por cada GB de videos, 14 más en copias.
 
 ### B · Montarla en la VPS
 
-El orden, y los detalles, en MONTAR-VPS **Anexo B**: `.env` de `academy-db`,
-`academy-api` y `academy-web` → compilar y migrar (`OPERAR.md` §2.3-bis) →
-unidades `systemd` `academy-api` (`:3007`) y `academy-web` (`:3008`) → bloque de
-Caddy → **y solo entonces** el registro `A academy` en Cloudflare, en naranja. Y:
+El orden, y los detalles, en MONTAR-VPS **Anexo B**: la identidad al día
+(`OPERAR.md` §2.3) → `.env` de `academy-db`, `academy-api` y `academy-web` →
+compilar y migrar (`OPERAR.md` §2.3-bis) → unidades `systemd` `academy-api`
+(`:3007`) y `academy-web` (`:3008`) → bloque de Caddy → **y solo entonces** el
+registro `A academy` en Cloudflare, en naranja. Y:
 
 - que exista el rol `dinamyt_acad` con su esquema (se crearon en la Fase 4 del
   montaje): `sudo -u postgres psql -d dinamyt -c '\du dinamyt_acad'`;
@@ -527,16 +525,25 @@ Caddy → **y solo entonces** el registro `A academy` en Cloudflare, en naranja.
   da 401, no 404;
 - `curl -s https://academy.dinamyt.org/api/health` al final;
 - que `/srv/uploads/academy` salga en el `archivos-….tar.gz` de la mañana
-  siguiente (el respaldo ya empaqueta `/srv/uploads` entero).
+  siguiente (el respaldo ya empaqueta `/srv/uploads` entero);
+- `bash scripts/limpiar-roles-de-app.sh`, que sin `--aplicar` no escribe nada: si
+  alguien quedó con un `role_academy` escrito a mano, manda sobre su papel en el
+  club.
+
+Sin probar todavía: grabar con la cámara y un iPhone. Los dos piden la dirección de
+verdad, con `https`.
 
 ### C · Configurarla
 
 - Qué organizaciones abren Academy: el «Plan Academy» de la base es de relleno
   (tarea 9).
-- Un administrador de Academy (su `local_role` manda sobre el del pase).
-- Los maestros con su arte asignada.
+- **Con figuras o sin ellas.** Recomendado: abrir sin ellas (la tabla de abajo, y lo
+  que la política dice de la IA, 0.3).
+- El certificado nombra al club y no a ninguna federación: decidir si así se queda.
+- Que cada club tenga en el portal sus artes («Mi organización» → Artes y
+  cinturones) y a sus alumnos con cinturón: Academy no lo pregunta, lo lee.
 - Los videos del programa oficial por cinturón (`D:\hapkido\Programa Cambio de
-  Cinturones - Alfa y Omega`), subidos como referencias de figuras.
+  Cinturones - Alfa y Omega`): si van en YouTube o en el servidor.
 
 ### D · Encender el botón
 
@@ -547,14 +554,14 @@ recompilar el portal (§2.3). **Solo cuando A, B y C estén hechos.**
 
 | Hueco | Qué hacer |
 |---|---|
-| **Casi nada está traducido**: 16 de sus 17 pantallas no usan `useI18n` | Tarea 8. Conviene hacerlo **antes** de abrir |
+| **Casi nada está traducido**: el menú, los cinturones y las pantallas de «no se abre», y poco más | Tarea 8. Conviene hacerlo **antes** de abrir, o esconder el inglés mientras tanto |
 | No pregunta la preferencia de tema e idioma al ecosistema (las otras tres sí) | Copiar el `GET /users/me/apariencia` del portal en `AplicarApariencia` (`OPERAR.md` §4.21) |
-| Un cambio de rol en el portal no le llega después de la primera entrada | Decidir: como Campeonatos (D9, `roles_del_portal`) o dejar que mande el rol local |
 | El portal no enseña `GET /users/:id/academy-summary` (RF-ACA-04: cinturón, evaluaciones, último avance) | Decidir dónde (el perfil del alumno) y **con qué credencial**: el requisito pide un token de servicio y hoy la ruta acepta el pase del usuario |
-| El microservicio de figuras no tiene receta de despliegue | Unidad `systemd` con el `venv` de Python, el modelo `pose_landmarker_lite.task` y `uvicorn` en `:3009`; medir su RAM (MediaPipe) antes de decidir si vive en esta VPS. Sin él, Academy funciona entera salvo las figuras |
+| Las figuras no están listas para gente | El video corregido sale en `mp4v` y Chrome no lo abre; con dos personas en la imagen sigue a ratos a la que no es (`num_poses=1`); cada intento deja unos 95 MB en disco. Medido en un PC: 33 s de video, 41 s de espera y 303 MB de memoria; en la VPS tardará más, y Cloudflare corta la espera a los 125 s |
+| El microservicio de figuras no tiene receta de despliegue | Unidad `systemd` con el `venv` de Python, el modelo `pose_landmarker_lite.task` y `uvicorn` en `:3009`. Sin él, Academy funciona entera salvo las figuras |
 | Los archivos van a disco (`ACADEMY_UPLOADS_DIR`), no a Supabase Storage como decía RF-ACA-11 | Está bien así en la VPS: el respaldo diario ya empaqueta `/srv/uploads` |
 | El trabajo sin conexión de la PWA (service worker) | Después de abrir |
-| El plan vencido | **No hace falta nada**: sin login propio, toda entrada pasa por un pase que ya no trae `academy` |
+| `maestro/page.tsx` tiene 1.380 líneas, con cinco pestañas dentro | Cada una a su archivo, como ya está `TabEstudiantes.tsx` |
 
 **Hecho cuando:** `academy.dinamyt.org` sirve, un maestro y sus alumnos de verdad
 la usan una semana, el botón está encendido y `OPERAR.md` §4.14 se reescribe.
@@ -574,7 +581,7 @@ fuera del diccionario; incluye algún comentario y la lista de ciudades de
 
 | Web | Diccionario | Dónde sigue el texto escrito a mano |
 |---|---|---|
-| **Academy** | 368 líneas | **Casi todo**: 16 de 17 pantallas sin `useI18n` — `maestro` (~70), `admin`, `tablero`, `progreso`, `figuras`, `evaluaciones`, `NavBar`, `login` |
+| **Academy** | 591 líneas | **Casi todo**: `maestro` (~70), `admin`, `tablero`, `progreso`, `figuras`, `evaluaciones`, `notas`, `calendario`, `login`. Hechos: el menú, los cinturones y las pantallas de «no se abre» |
 | **Portal** | 1.076 | `/admin` (~230), `mi-organizacion` (~110), `dashboard` (~80), `FilaSuscripcion`, `CodigoYSolicitudes`, `PanelRecaudo`, la portada |
 | **Membresías** | 1.601 | `alumnos/[id]` (~70), `mi` (~60), `admin`, la portada, `calendario`, **`lib/carnet.ts`** (el carnet impreso) |
 | **Campeonatos** | 3.153 | Casi terminada: `tatami/[id]` (~45), `login` (~35), `admin`, `maestro`, `mi-panel` |

@@ -1468,15 +1468,16 @@ vieja sin que nadie lo note.
 
 # Anexo B · Academy
 
-> ⚠️ **Todavía no está montada** *(comprobado el 26 sep 2026)*: en la VPS no hay
+> ⚠️ **Todavía no está montada** *(comprobado el 29 dic 2026)*: en la VPS no hay
 > servicios `academy-*`, ni `.env`, ni bloque en el Caddyfile, y
 > `academy.dinamyt.org` no existe en el DNS — se borró a propósito al encender
 > la nube naranja (Anexo D.2) para no dar un 525. Encenderla está en
 > `HOJA-DE-RUTA.md` («Encender Academy»), y empieza aquí.
 >
-> **El orden**, para no estrenar un error a la vista de todos: `.env` →
-> compilar y migrar → servicios → bloque de Caddy → **y solo entonces** el
-> registro `A academy` en Cloudflare (naranja, con el puerto 80 abierto, D.1).
+> **El orden**, para no estrenar un error a la vista de todos: la identidad al día
+> (OPERAR §2.3: de ella toma Academy cada club) → `.env` → compilar y migrar →
+> servicios → bloque de Caddy → **y solo entonces** el registro `A academy` en
+> Cloudflare (naranja, con el puerto 80 abierto, D.1).
 
 ```bash
 nano /srv/dinamyt/packages/academy-db/.env
@@ -1504,8 +1505,7 @@ nano /srv/dinamyt/apps/academy-api/.env
 ```bash
 PORT=3007
 ECOSYSTEM_JWKS_URL=https://id.dinamyt.org/auth/jwks
-ECOSYSTEM_API_URL=https://id.dinamyt.org
-ECOSYSTEM_PORTAL_URL=https://dinamyt.org
+ECOSYSTEM_API_URL=http://127.0.0.1:3001
 ACADEMY_WEB_URL=https://academy.dinamyt.org
 CORS_ORIGINS=https://dinamyt.org,https://academy.dinamyt.org
 ACADEMY_DATABASE_URL=postgresql://dinamyt_acad:CLAVE_ACAD@127.0.0.1:5432/dinamyt
@@ -1513,6 +1513,11 @@ ACADEMY_UPLOADS_DIR=/srv/uploads/academy
 FIGURAS_SERVICE_URL=http://127.0.0.1:3009
 ECOSYSTEM_SYNC_SECRET=EL_SYNC_SECRET_ACADEMY_DE_ARRIBA
 ```
+
+> **`ECOSYSTEM_API_URL` va al origen local.** De ahí toma Academy el club, sus
+> artes, sus cinturones y su gente cada vez que alguien entra, y ahí escribe los
+> ascensos. Por la dirección pública daría la vuelta por Cloudflare para llegar a
+> la misma máquina.
 
 ```bash
 nano /srv/dinamyt/apps/academy-web/.env.production

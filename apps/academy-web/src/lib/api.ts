@@ -2,6 +2,14 @@
 
 import axios from 'axios';
 import {
+  CABECERA_CLUB,
+  MOTIVOS_DE_CIERRE,
+  type AcademyRole,
+  type MotivoDeCierre,
+  type PinturaDeCinturon,
+} from '@dinamyt/shared';
+import { clubAbierto } from './club';
+import {
   cabecerasDeZona,
   guardarToken,
   obtenerPaseCrudo,
@@ -13,6 +21,8 @@ import {
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3007';
 const ECOSYSTEM_API_URL =
   process.env.NEXT_PUBLIC_ECOSYSTEM_API_URL || 'http://localhost:3001';
+export const PORTAL_URL =
+  process.env.NEXT_PUBLIC_ECOSYSTEM_PORTAL_URL || 'http://localhost:3000';
 
 /**
  * Dónde vive el pase, cuándo se renueva y cuándo se muere: en `lib/sesion.ts`.
@@ -108,6 +118,8 @@ export const api = axios.create({ baseURL: API_URL });
 api.interceptors.request.use((cfg) => {
   const t = obtenerToken();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  const club = clubAbierto();
+  if (club) cfg.headers[CABECERA_CLUB] = club;
   return cfg;
 });
 
@@ -136,7 +148,28 @@ function manejar401(error: unknown) {
   }
   return Promise.reject(error);
 }
-api.interceptors.response.use((r) => r, manejar401);
+
+/** Lo que cierra Academy entera, y no una acción. */
+export interface AvisoCerrada {
+  motivo: MotivoDeCierre | 'SIN_RESPUESTA';
+  /** Cómo se llama el club, si se sabe. */
+  club?: string;
+}
+/** Lo escucha `PorteroAcademy`, que cambia la aplicación por la pantalla que lo explica. */
+export const EVENTO_CERRADA = 'academy:cerrada';
+
+function avisarSiCierra(error: unknown) {
+  if (axios.isAxiosError(error) && error.response?.status === 403) {
+    const { code, club } = error.response.data ?? {};
+    const motivo = MOTIVOS_DE_CIERRE.find((m) => m === code);
+    if (motivo) {
+      const detail: AvisoCerrada = { motivo, club };
+      window.dispatchEvent(new CustomEvent(EVENTO_CERRADA, { detail }));
+    }
+  }
+  return manejar401(error);
+}
+api.interceptors.response.use((r) => r, avisarSiCierra);
 
 /** Inicia sesión contra el ecosystem y guarda el token. */
 export async function login(
@@ -181,27 +214,27 @@ export function extraerError(err: unknown, porDefecto = 'Algo salió mal.'): str
 }
 
 // ── Tipos del dominio (espejo de academy-api) ────────────────────────────────
-export interface Grado {
+export interface Grado extends PinturaDeCinturon {
   id: string;
-  martialArtId: string;
   name: string;
-  groupName: string | null;
   orderIndex: number;
-  isActive: boolean;
 }
 export interface Arte {
   id: string;
   name: string;
-  description: string | null;
-  federation: string | null;
-  isActive: boolean;
+  /** Los cinturones de la lista del club, de menor a mayor. Vacío: no usa. */
   grados: Grado[];
-  asignada: boolean;
 }
-export interface Contenido {
+/** Para qué cinturón es algo que se publicó. */
+export interface ParaUnCinturon {
+  /** `null`: para todos. */
+  gradeId: string | null;
+  /** También si es de uno que la lista del club ya no trae. */
+  gradoNombre?: string | null;
+}
+export interface Contenido extends ParaUnCinturon {
   id: string;
   martialArtId: string;
-  gradeId: string;
   title: string;
   description: string | null;
   type: 'documento' | 'video' | 'imagen' | 'texto';
@@ -230,10 +263,9 @@ export interface Pregunta {
   opciones: OpcionPregunta[];
   criterios?: Criterio[];
 }
-export interface Evaluacion {
+export interface Evaluacion extends ParaUnCinturon {
   id: string;
   martialArtId: string;
-  gradeId: string;
   title: string;
   description: string | null;
   kind: 'cuestionario' | 'tarea' | 'actividad';
@@ -278,30 +310,35 @@ export interface Respuesta {
   score: string | null;
   feedback: string | null;
 }
-export interface UsuarioLocal {
+export type Rol = AcademyRole;
+export interface Club {
   id: string;
-  ecosystemUserId: string;
+  name: string;
+  logoUrl: string | null;
+}
+/** Una persona del club, como la dan todas las listas. */
+interface Persona {
   fullName: string | null;
   email: string | null;
-  localRole: 'admin' | 'teacher' | 'student' | null;
-  avatarUrl?: string | null;
-  suspended: boolean;
-  deletedAt?: string | null;
-  matriculas?: string[];
+  avatarUrl: string | null;
 }
-export interface MatriculaMe {
-  id: string;
-  martialArtId: string;
-  currentGradeId: string;
-  arteNombre: string;
-  gradoNombre: string;
-  gradoOrden: number;
-  grupoNombre: string | null;
+/** El cinturón de alguien en un arte. */
+export interface SuCinturon {
+  /** Su nombre. `null`: todavía no tiene. */
+  cinturon: string | null;
+  /** El de la lista del club. `null` si no tiene, o si la lista no lo trae. */
+  grado: Grado | null;
 }
 export interface Me {
-  usuario: UsuarioLocal;
-  rol: 'admin' | 'teacher' | 'student';
-  matriculas: MatriculaMe[];
+  usuario: Persona;
+  /** El club abierto: todo lo que se ve y se publica es de él. */
+  club: Club;
+  /** Entre los que puede cambiar. */
+  clubes: Pick<Club, 'id' | 'name'>[];
+  rol: Rol;
+  /** Los cinturones los da quien gestiona el club en el portal. */
+  puedeAscender: boolean;
+  matriculas: (SuCinturon & { id: string; martialArtId: string; arteNombre: string })[];
 }
 
 // ── Endpoints ────────────────────────────────────────────────────────────────
@@ -309,34 +346,23 @@ export const getMeAPI = async (): Promise<Me> => (await api.get('/me')).data;
 
 export const getArtesAPI = async (): Promise<Arte[]> =>
   (await api.get('/martial-arts')).data;
-export const crearArteAPI = async (body: {
-  name: string;
-  description?: string;
-  federation?: string;
-  grados: { name: string; groupName?: string }[];
-}) => (await api.post('/martial-arts', body)).data;
-export const patchArteAPI = async (id: string, body: Record<string, unknown>) =>
-  (await api.patch(`/martial-arts/${id}`, body)).data;
-export const getMaestrosAPI = async (arteId: string) =>
-  (await api.get(`/martial-arts/${arteId}/teachers`)).data as {
-    id: string;
-    teacherUserId: string;
-    fullName: string | null;
-    email: string | null;
-    avatarUrl: string | null;
-  }[];
-export const asignarMaestroAPI = async (arteId: string, email: string) =>
-  (await api.post(`/martial-arts/${arteId}/teachers`, { email })).data;
-export const quitarMaestroAPI = async (arteId: string, userId: string) =>
-  (await api.delete(`/martial-arts/${arteId}/teachers/${userId}`)).data;
+export interface Maestro extends Persona {
+  userId: string;
+  /** Las artes que enseña. `null`: todas las del club. */
+  artes: string[] | null;
+}
+export const getMaestrosAPI = async () => (await api.get('/maestros')).data as Maestro[];
+export const elegirArtesAPI = async (userId: string, artes: string[] | null) =>
+  (await api.put(`/maestros/${userId}/artes`, { artes })).data;
 
-export const getContenidosAPI = async (martialArtId: string, gradeId?: string) =>
-  (
-    await api.get('/contents', { params: { martialArtId, gradeId } })
-  ).data as {
-    gradoActual?: Grado;
-    gradosAccesibles?: Grado[];
+export const getContenidosAPI = async (martialArtId: string) =>
+  (await api.get('/contents', { params: { martialArtId } })).data as {
     contenidos: Contenido[];
+    /** Los tres, solo si pregunta un alumno. */
+    cinturon?: string | null;
+    gradoActual?: Grado | null;
+    /** El suyo y los anteriores. */
+    gradosAccesibles?: Grado[];
   };
 export const crearContenidoAPI = async (body: Record<string, unknown>) =>
   (await api.post('/contents', body)).data as Contenido;
@@ -353,6 +379,8 @@ export const getEvaluacionAPI = async (id: string) =>
   (await api.get(`/evaluations/${id}`)).data as Evaluacion & { preguntas: Pregunta[] };
 export const crearEvaluacionAPI = async (body: Record<string, unknown>) =>
   (await api.post('/evaluations', body)).data as Evaluacion;
+export const editarEvaluacionAPI = async (id: string, body: Record<string, unknown>) =>
+  (await api.patch(`/evaluations/${id}`, body)).data as Evaluacion;
 export const borrarEvaluacionAPI = async (id: string) =>
   (await api.delete(`/evaluations/${id}`)).data;
 export const rendirAPI = async (
@@ -397,10 +425,9 @@ export interface NotaFila {
 export const getNotasAPI = async () =>
   (await api.get('/notas')).data as { evaluaciones: NotaFila[] };
 
-export interface ProgresoArte {
+export interface ProgresoArte extends SuCinturon {
   matriculaId: string;
-  arte: Arte;
-  gradoActual: Grado;
+  arte: Pick<Arte, 'id' | 'name'>;
   progresoContenido: { total: number; vistos: number; pct: number };
   evaluaciones: {
     id: string;
@@ -422,14 +449,37 @@ export interface ProgresoArte {
 export const getProgresoAPI = async (): Promise<ProgresoArte[]> =>
   (await api.get('/progress/me')).data;
 
-export const matricularAPI = async (body: {
-  martialArtId: string;
-  email?: string;
-  studentUserId?: string;
-  gradeId?: string;
-}) => (await api.post('/enrollments', body)).data;
-export const avanzarGradoAPI = async (enrollmentId: string, notes?: string) =>
-  (await api.post(`/enrollments/${enrollmentId}/advance`, { notes })).data;
+/** Un estudiante del club que todavía no entrena un arte. */
+export interface Candidato extends Persona {
+  userId: string;
+  /** Las que sí entrena, por su nombre. */
+  entrena: string[];
+}
+export const getCandidatosAPI = async (martialArtId: string) =>
+  (await api.get('/enrollments/candidatos', { params: { martialArtId } })).data as Candidato[];
+export const matricularAPI = async (body: { martialArtId: string; studentUserId: string }) =>
+  (await api.post('/enrollments', body)).data;
+export const ascenderAPI = async (
+  enrollmentId: string,
+  body: { toGradeId: string; notes?: string },
+) => (await api.post(`/enrollments/${enrollmentId}/advance`, body)).data as Avance;
+
+export interface Avance {
+  id: string;
+  fromGradeName: string | null;
+  toGradeName: string;
+  approvedByName: string | null;
+  notes: string | null;
+  certificateUrl: string | null;
+  advancedAt: string;
+}
+/** Lo que hace falta para el certificado. */
+export const getAvanceAPI = async (id: string) =>
+  (await api.get(`/avances/${id}`)).data as Avance & {
+    arteNombre: string;
+    estudianteNombre: string | null;
+    club: Club;
+  };
 
 /** Sube el certificado oficial (PDF o imagen) de un avance de grado. */
 export const subirCertificadoAPI = async (avanceId: string, file: File) => {
@@ -442,48 +492,30 @@ export const subirCertificadoAPI = async (avanceId: string, file: File) => {
   ).data as { certificateUrl: string };
 };
 
-export interface EstudiantePanel {
+export interface EstudiantePanel extends Persona, SuCinturon {
+  /** El de su matrícula en el arte. */
   id: string;
   studentUserId: string;
-  fullName: string | null;
-  email: string | null;
-  avatarUrl: string | null;
-  gradoNombre: string;
-  gradoOrden: number;
   progresoContenido: { total: number; vistos: number; pct: number };
   evaluacionesCompletadas: number;
-  ultimoAvance: string | null;
+  ultimoAvance: { id: string; fecha: string } | null;
 }
 export const getEstudiantesAPI = async (martialArtId: string, gradeId?: string) =>
   (
     await api.get('/progress/students', { params: { martialArtId, gradeId } })
   ).data as EstudiantePanel[];
 
-export const getUsuariosAdminAPI = async (incluirEliminados = false) =>
-  (
-    await api.get('/admin/users', {
-      params: incluirEliminados ? { incluirEliminados: '1' } : undefined,
-    })
-  ).data as UsuarioLocal[];
-export const patchUsuarioAdminAPI = async (id: string, body: Record<string, unknown>) =>
-  (await api.patch(`/admin/users/${id}`, body)).data as UsuarioLocal;
-export const solicitarMaestroAPI = async (body: {
-  martialArtId?: string;
-  message?: string;
-}) => (await api.post('/teacher-requests', body)).data;
-export interface SolicitudMaestro {
-  id: string;
+export interface PersonaDelClub extends Persona {
   userId: string;
-  fullName: string | null;
-  arteNombre: string | null;
-  message: string | null;
-  status: 'PENDIENTE' | 'APROBADA' | 'RECHAZADA';
-  createdAt: string;
+  role: Rol;
+  suspended: boolean;
+  /** Las artes que entrena, por su nombre. */
+  matriculas: string[];
 }
-export const getSolicitudesAPI = async () =>
-  (await api.get('/teacher-requests')).data as SolicitudMaestro[];
-export const resolverSolicitudAPI = async (id: string, aprobar: boolean) =>
-  (await api.post(`/teacher-requests/${id}/resolve`, { aprobar })).data;
+export const getPersonasAPI = async () =>
+  (await api.get('/admin/users')).data as PersonaDelClub[];
+export const suspenderAPI = async (userId: string, suspended: boolean) =>
+  (await api.patch(`/admin/users/${userId}`, { suspended })).data;
 export const getReportesAPI = async (dias = 30) =>
   (await api.get('/admin/reports', { params: { dias } })).data as {
     periodoDias: number;
@@ -563,6 +595,9 @@ export interface Notificacion {
   link: string | null;
   readAt: string | null;
   createdAt: string;
+  /** De qué club es: llegan las de todos en los que está. */
+  clubId: string;
+  clubName: string;
 }
 export const getNotificacionesAPI = async () =>
   (await api.get('/notifications')).data as {
@@ -574,10 +609,9 @@ export const marcarLeidasAPI = async (ids?: string[]) =>
 
 export const getDashboardAPI = async () => (await api.get('/dashboard')).data;
 
-export interface Anuncio {
+export interface Anuncio extends ParaUnCinturon {
   id: string;
   martialArtId: string;
-  gradeId: string | null;
   title: string;
   body: string | null;
   createdByName: string | null;
@@ -596,10 +630,9 @@ export const borrarAnuncioAPI = async (id: string) =>
   (await api.delete(`/announcements/${id}`)).data;
 
 // ── Figuras (visión por computador) ──────────────────────────────────────────
-export interface FiguraRef {
+export interface FiguraRef extends ParaUnCinturon {
   id: string;
   martialArtId: string;
-  gradeId: string;
   name: string;
   description: string | null;
   videoPath: string;
@@ -666,6 +699,8 @@ export const subirFiguraRefAPI = async (datos: {
   fd.append('video', datos.video, nombre);
   return (await api.post('/figuras/references', fd)).data as FiguraRef;
 };
+export const editarFiguraRefAPI = async (id: string, body: { gradeId: string | null }) =>
+  (await api.patch(`/figuras/references/${id}`, body)).data as FiguraRef;
 export const borrarFiguraRefAPI = async (id: string) =>
   (await api.delete(`/figuras/references/${id}`)).data;
 export const intentarFiguraAPI = async (referenceId: string, video: File | Blob) => {
@@ -712,19 +747,6 @@ export const getHistorialAPI = async (
     })
   ).data as EventoHistorial[];
 
-/** Color aproximado del cinturón para la franja de grado. */
-export function colorCinturon(nombre: string): string {
-  const n = nombre.toLowerCase();
-  if (n.includes('marrón/negro') || n.includes('negro')) return '#454545';
-  if (n.includes('marrón')) return '#8b5a2b';
-  if (n.includes('rojo')) return '#e8002a';
-  if (n.includes('verde/azul') || n.includes('azul')) return '#2266ff';
-  if (n.includes('naranja/verde') || n.includes('verde')) return '#3ecf8e';
-  if (n.includes('naranja')) return '#ff8c00';
-  if (n.includes('amarillo')) return '#f0b800';
-  return '#f3f1e8';
-}
-
 // ── Banco de preguntas del maestro ───────────────────────────────────────────
 export interface PreguntaBanco {
   id: string;
@@ -740,4 +762,3 @@ export const guardarEnBancoAPI = async (body: Record<string, unknown>) =>
   (await api.post('/banco', body)).data as PreguntaBanco;
 export const borrarDelBancoAPI = async (id: string) =>
   (await api.delete(`/banco/${id}`)).data;
-export const getAvanceAPI = async (id: string) => (await api.get(`/avances/${id}`)).data;

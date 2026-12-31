@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -8,6 +8,9 @@ import { db as defaultDb, type Db } from '@dinamyt/academy-db';
 import { config } from './config';
 import { createRemoteVerifier } from './plugins/auth';
 import { createHttpFigurasClient, type FigurasClient } from './lib/figuras-client';
+import { createHttpPortal, type Portal } from './lib/portal';
+import { crearClubes } from './lib/clubes';
+import { Rechazo } from './lib/rechazo';
 import { healthRoutes } from './routes/health';
 import { martialArtsRoutes } from './routes/martial-arts';
 import { contentsRoutes } from './routes/contents';
@@ -29,6 +32,8 @@ export interface BuildAppDeps {
   verifyToken?: (token: string) => Promise<JwtPayload>;
   /** BD de Academy. Por defecto la conexión real; en tests se inyecta PGlite. */
   db?: Db;
+  /** El portal, de donde salen los clubes y su gente; en tests se simula. */
+  portal?: Portal;
   /** Cliente del microservicio de figuras; en tests se simula. */
   figurasClient?: FigurasClient;
 }
@@ -43,10 +48,25 @@ export function buildApp(deps: BuildAppDeps = {}): FastifyInstance {
     deps.verifyToken ?? createRemoteVerifier(config.ecosystemJwksUrl),
   );
   app.decorate('db', deps.db ?? defaultDb);
+  app.decorate('portal', deps.portal ?? createHttpPortal(config.ecosystemApiUrl));
+  app.decorate('clubes', crearClubes(app.db, app.portal));
   app.decorate(
     'figurasClient',
     deps.figurasClient ?? createHttpFigurasClient(config.figurasServiceUrl),
   );
+
+  app.setErrorHandler<FastifyError | Rechazo>((err, req, reply) => {
+    if (err instanceof Rechazo)
+      return reply.code(err.status).send({ error: err.message, ...err.cierre });
+    // Lo que rechaza Fastify: un cuerpo mal escrito, un archivo demasiado grande.
+    if (err.statusCode && err.statusCode < 500) return reply.send(err);
+    // El mensaje de un fallo trae la consulta con sus valores, que son datos de
+    // otras personas. Va al registro, y a la pantalla no.
+    req.log.error(err);
+    return reply
+      .code(500)
+      .send({ error: 'Algo falló en Academy. Inténtalo de nuevo en un momento.' });
+  });
 
   void app.register(cors, { origin: config.corsOrigins });
   // Videos de figuras: hasta 300 MB por archivo.

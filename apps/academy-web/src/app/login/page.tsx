@@ -7,14 +7,20 @@ import {
   guardarToken,
   obtenerToken,
   extraerError,
+  PORTAL_URL,
   seRecuerda,
 } from '@/lib/api';
-import { getRolEfectivo, limpiarRolCache, rutaInicio } from '@/lib/session';
 import { CampoContrasena } from '@/components/CampoContrasena';
 import { useI18n } from '@/lib/i18n';
 
-const PORTAL_URL =
-  process.env.NEXT_PUBLIC_ECOSYSTEM_PORTAL_URL || 'http://localhost:3000';
+/**
+ * El pase que trajo el portal, una vez guardado.
+ *
+ * El router recuerda la dirección con la que se cargó la página, `#token=`
+ * incluido, y la repone cada vez que se vuelve a `/login` sin recargar. Sin
+ * esto, pulsar «Salir» guardaba otra vez el pase y volvía a entrar.
+ */
+let paseYaUsado = '';
 
 export default function LoginPage() {
   // `useSearchParams` obliga a un límite de Suspense en el App Router.
@@ -85,12 +91,6 @@ function Login() {
     window.location.href = `${PORTAL_URL}/login?redirect=${vuelta}`;
   }
 
-  async function entrar() {
-    limpiarRolCache();
-    const rol = await getRolEfectivo();
-    router.replace(rutaInicio(rol));
-  }
-
   // SSO desde el portal del ecosystem: si llega #token=<jwt> en el fragmento,
   // se guarda y se entra directo (el fragmento nunca viaja al servidor).
   //
@@ -101,16 +101,16 @@ function Login() {
   useEffect(() => {
     const hash = window.location.hash;
     if (!hash.startsWith('#token=')) return;
-    const token = decodeURIComponent(hash.slice(7));
-    if (!token) return;
-    guardarToken(token);
     window.history.replaceState(null, '', window.location.pathname);
+    const token = decodeURIComponent(hash.slice(7));
+    if (!token || token === paseYaUsado) return;
+    paseYaUsado = token;
+    guardarToken(token);
     if (!obtenerToken()) {
       setError('La sesión del portal ya había caducado. Vuelve a entrar aquí.');
       return;
     }
-    void entrar();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    router.replace('/tablero');
   }, [router]);
 
   async function submit(e: FormEvent) {
@@ -119,7 +119,7 @@ function Login() {
     setCargando(true);
     try {
       await login(email, password, recordar);
-      await entrar();
+      router.replace('/tablero');
     } catch (err) {
       // El ecosystem explica el motivo real (correo inexistente, contraseña
       // incorrecta, intentos restantes…): se muestra tal cual.

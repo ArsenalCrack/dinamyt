@@ -1,23 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { useState } from 'react';
+import { SelectorArte, SinArte, useDelArte } from '@/components/Artes';
+import { Cinturon, SuCinturon } from '@/components/Cinturones';
+import { useYo } from '@/components/PorteroAcademy';
 import {
-  obtenerToken,
-  getArtesAPI,
   getContenidosAPI,
   marcarVistoAPI,
-  extraerError,
   urlEmbed,
   esArchivoLocal,
   resolverArchivo,
-  colorCinturon,
-  type Arte,
-  type Grado,
   type Contenido,
 } from '@/lib/api';
-import { getRolEfectivo } from '@/lib/session';
+import { useI18n } from '@/lib/i18n';
 
 const ETIQUETA_TIPO: Record<Contenido['type'], string> = {
   documento: '📄 Documento',
@@ -79,57 +74,61 @@ function Visor({ unidad }: { unidad: Contenido }) {
   );
 }
 
-export default function Aprender() {
-  const router = useRouter();
-  const [rol, setRol] = useState<string | null>(null);
-  const [artes, setArtes] = useState<Arte[]>([]);
-  const [arteSel, setArteSel] = useState<Arte | null>(null);
-  const [gradoActual, setGradoActual] = useState<Grado | null>(null);
-  const [contenidos, setContenidos] = useState<Contenido[]>([]);
-  const [abierta, setAbierta] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [cargando, setCargando] = useState(true);
-
-  useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
-    void (async () => {
-      const r = await getRolEfectivo();
-      setRol(r);
-      try {
-        const lista = await getArtesAPI();
-        setArtes(lista);
-        setArteSel(lista[0] ?? null);
-      } catch (err) {
-        setError(extraerError(err));
-      }
-    })();
-  }, [router]);
-
-  const cargarContenidos = useCallback(
-    async (arte: Arte) => {
-      setCargando(true);
-      setError('');
-      try {
-        const data = await getContenidosAPI(arte.id);
-        setContenidos(data.contenidos);
-        setGradoActual(data.gradoActual ?? null);
-      } catch (err) {
-        setContenidos([]);
-        setGradoActual(null);
-        setError(extraerError(err));
-      } finally {
-        setCargando(false);
-      }
-    },
-    [],
+/** Las unidades de un cinturón, plegadas. */
+function Unidades({
+  unidades,
+  abierta,
+  abrir,
+}: {
+  unidades: Contenido[];
+  abierta: string | null;
+  abrir: (unidad: Contenido) => Promise<void>;
+}) {
+  return (
+    <div style={{ display: 'grid', gap: '0.6rem' }}>
+      {unidades.map((u) => (
+        <div key={u.id} className="card" style={{ padding: '0.9rem 1.1rem' }}>
+          <button
+            onClick={() => void abrir(u)}
+            aria-expanded={abierta === u.id}
+            style={{
+              all: 'unset',
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.6rem',
+              width: '100%',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span className="badge">{ETIQUETA_TIPO[u.type]}</span>
+            <span style={{ fontWeight: 600 }}>{u.title}</span>
+            <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              {u.visto && <span className="badge badge-ok">✓ Visto</span>}
+              <span className="muted">{abierta === u.id ? '▲' : '▼'}</span>
+            </span>
+          </button>
+          {abierta === u.id && (
+            <div style={{ marginTop: '0.9rem' }}>
+              {u.description && (
+                <p className="muted" style={{ fontSize: '0.9rem', marginBottom: '0.75rem' }}>
+                  {u.description}
+                </p>
+              )}
+              <Visor unidad={u} />
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
   );
+}
 
-  useEffect(() => {
-    if (arteSel) void cargarContenidos(arteSel);
-  }, [arteSel, cargarContenidos]);
+export default function Aprender() {
+  const { t } = useI18n();
+  const { rol } = useYo();
+  const { artes, arte, elegir, sinArte, datos, setDatos, error } = useDelArte(getContenidosAPI);
+  const [abierta, setAbierta] = useState<string | null>(null);
 
   async function abrir(unidad: Contenido) {
     setAbierta(abierta === unidad.id ? null : unidad.id);
@@ -137,8 +136,14 @@ export default function Aprender() {
     if (rol === 'student' && !unidad.visto) {
       try {
         await marcarVistoAPI(unidad.id);
-        setContenidos((prev) =>
-          prev.map((c) => (c.id === unidad.id ? { ...c, visto: true } : c)),
+        setDatos(
+          (d) =>
+            d && {
+              ...d,
+              contenidos: d.contenidos.map((c) =>
+                c.id === unidad.id ? { ...c, visto: true } : c,
+              ),
+            },
         );
       } catch {
         /* la vista es best-effort */
@@ -146,8 +151,8 @@ export default function Aprender() {
     }
   }
 
-  const grados = arteSel?.grados ?? [];
-  const ordenActual = gradoActual?.orderIndex ?? 0;
+  const grados = arte?.grados ?? [];
+  const paraTodos = datos?.contenidos.filter((c) => c.gradeId === null) ?? [];
 
   return (
     <main style={{ maxWidth: 900, margin: '0 auto', padding: '1.5rem 1rem 3rem' }}>
@@ -162,70 +167,55 @@ export default function Aprender() {
         }}
       >
         <h1 className="display" style={{ fontSize: '1.7rem' }}>Aprender</h1>
-        {artes.length > 1 && (
-          <select
-            value={arteSel?.id ?? ''}
-            onChange={(e) => setArteSel(artes.find((a) => a.id === e.target.value) ?? null)}
-            style={{ maxWidth: 240 }}
-          >
-            {artes.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
-        )}
+        <SelectorArte {...{ artes, arte, elegir }} />
       </div>
-      {arteSel && (
-        <p className="muted" style={{ fontSize: '0.9rem', marginBottom: '1.25rem' }}>
-          {arteSel.name}
-          {arteSel.federation ? ` · ${arteSel.federation}` : ''}
-          {gradoActual && (
-            <>
-              {' — tu grado: '}
-              <span className="badge badge-gold">{gradoActual.name}</span>
-            </>
+      {datos?.gradosAccesibles && (grados.length > 0 || datos.cinturon) && (
+        <p style={{ fontSize: '0.9rem', marginBottom: '1.25rem' }}>
+          <span className="muted">{t('aprender.tuCinturon')} </span>
+          <SuCinturon cinturon={datos.cinturon ?? null} grado={datos.gradoActual ?? null} />
+          {datos.cinturon && !datos.gradoActual && grados.length > 0 && (
+            <span className="muted" style={{ display: 'block', marginTop: '0.3rem' }}>
+              {t('aprender.cinturonFuera')}
+            </span>
           )}
         </p>
       )}
 
-      {error && (
-        <div className="card" style={{ padding: '1.25rem', marginBottom: '1rem' }}>
-          <p className="msg-error" style={{ marginBottom: '0.5rem' }}>{error}</p>
-          <p className="muted" style={{ fontSize: '0.85rem' }}>
-            Si aún no estás matriculado, pide a tu maestro que te matricule con tu
-            correo. Los maestros gestionan su material desde el{' '}
-            <Link href="/maestro" style={{ color: 'var(--gold)' }}>panel del maestro</Link>.
-          </p>
-        </div>
+      {sinArte && <SinArte />}
+      {error && <p className="msg-error">{error}</p>}
+      {!datos && !error && !sinArte && <p className="muted">Cargando material…</p>}
+
+      {datos && (paraTodos.length > 0 || grados.length === 0) && (
+        <section style={{ marginBottom: '1.25rem' }}>
+          {grados.length > 0 && (
+            <h2 className="display" style={{ fontSize: '1.05rem', marginBottom: '0.5rem' }}>
+              {t('cinturon.todos')}
+            </h2>
+          )}
+          {paraTodos.length > 0 ? (
+            <Unidades unidades={paraTodos} abierta={abierta} abrir={abrir} />
+          ) : (
+            <p className="muted" style={{ fontSize: '0.85rem' }}>{t('aprender.vacio')}</p>
+          )}
+        </section>
       )}
 
-      {cargando && !error && <p className="muted">Cargando material…</p>}
-
-      {!cargando &&
+      {datos &&
         grados.map((g) => {
           // Estudiante: los grados superiores se muestran BLOQUEADOS (RF-ACA-14).
-          const bloqueado = rol === 'student' && gradoActual !== null && g.orderIndex > ordenActual;
-          const unidades = contenidos.filter((c) => c.gradeId === g.id);
-          if (rol === 'student' && gradoActual === null) return null;
+          const bloqueado =
+            datos.gradosAccesibles !== undefined &&
+            !datos.gradosAccesibles.some((a) => a.id === g.id);
+          const unidades = datos.contenidos.filter((c) => c.gradeId === g.id);
           return (
             <section key={g.id} style={{ marginBottom: '1.25rem', opacity: bloqueado ? 0.55 : 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.5rem' }}>
-                <span
-                  aria-hidden
-                  style={{
-                    width: 26,
-                    height: 10,
-                    borderRadius: 3,
-                    background: colorCinturon(g.name),
-                    border: '1px solid var(--border-strong)',
-                    display: 'inline-block',
-                  }}
-                />
+                <Cinturon grado={g} />
                 <h2 className="display" style={{ fontSize: '1.05rem' }}>
-                  Cinturón {g.name}
+                  {g.name}
                 </h2>
-                {g.groupName && <span className="badge">{g.groupName}</span>}
                 {bloqueado && <span className="badge">🔒 Bloqueado</span>}
-                {!bloqueado && g.orderIndex === ordenActual && rol === 'student' && (
+                {g.id === datos.gradoActual?.id && (
                   <span className="badge badge-gold">Tu grado</span>
                 )}
               </div>
@@ -239,41 +229,7 @@ export default function Aprender() {
                   Aún no hay material publicado para este grado.
                 </p>
               ) : (
-                <div style={{ display: 'grid', gap: '0.6rem' }}>
-                  {unidades.map((u) => (
-                    <div key={u.id} className="card" style={{ padding: '0.9rem 1.1rem' }}>
-                      <button
-                        onClick={() => void abrir(u)}
-                        style={{
-                          all: 'unset',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.6rem',
-                          width: '100%',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span className="badge">{ETIQUETA_TIPO[u.type]}</span>
-                        <span style={{ fontWeight: 600 }}>{u.title}</span>
-                        <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
-                          {u.visto && <span className="badge badge-ok">✓ Visto</span>}
-                          <span className="muted">{abierta === u.id ? '▲' : '▼'}</span>
-                        </span>
-                      </button>
-                      {abierta === u.id && (
-                        <div style={{ marginTop: '0.9rem' }}>
-                          {u.description && (
-                            <p className="muted" style={{ fontSize: '0.9rem', marginBottom: '0.75rem' }}>
-                              {u.description}
-                            </p>
-                          )}
-                          <Visor unidad={u} />
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <Unidades unidades={unidades} abierta={abierta} abrir={abrir} />
               )}
             </section>
           );

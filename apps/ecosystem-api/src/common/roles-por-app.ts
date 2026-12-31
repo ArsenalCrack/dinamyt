@@ -37,6 +37,8 @@
  * propina en un arreglo de otra cosa.
  */
 
+import type { AcademyRole } from '@dinamyt/shared';
+
 // Catálogos de roles por app. Los tipos viven en `@dinamyt/shared`, pero son
 // tipos: no existen en tiempo de ejecución y aquí hay que comprobar valores.
 export const ROLES_MEMBRESIAS = [
@@ -79,11 +81,14 @@ const TRADUCCION: Record<AppDelEcosistema, Record<string, string>> = {
     student: 'competitor',
     member: 'competitor',
   },
+  // Como en Membresías: el maestro gestiona su club en el portal —quien lo
+  // funda entra con ese papel—, y aquí lo administra. El coach solo enseña.
   academy: {
     owner: 'admin',
-    maestro: 'teacher',
+    maestro: 'admin',
     coach: 'teacher',
     competitor: 'student',
+    member: 'student',
   },
 };
 
@@ -270,4 +275,22 @@ export function rolGeneralDesdeMembresias(rol: string): string | null {
 export function rolGeneralDesdeCampeonatos(rol: string): string | null {
   const limpio = (rol || '').trim();
   return limpio === 'juez' || limpio === 'judge' ? 'judge' : null;
+}
+
+/**
+ * Qué es en Academy quien tiene esta fila de `org_members`. Nada, si es
+ * acudiente, auxiliar o juez.
+ *
+ * `role_academy` se guarda sin validar. Uno que Academy no conoce se pasa por
+ * alto: allí la columna es un enum, y dejaría sin Academy al club entero.
+ */
+export function papelEnAcademy(
+  fila: { role?: string | null; roleAcademy?: string | null } | undefined,
+): AcademyRole | null {
+  const deAcademy = (rol: string | null | undefined) =>
+    ROLES_ACADEMY.find((r) => r === rol) ?? null;
+  return (
+    deAcademy(fila?.roleAcademy) ??
+    deAcademy(rolParaApp('academy', null, fila?.role))
+  );
 }

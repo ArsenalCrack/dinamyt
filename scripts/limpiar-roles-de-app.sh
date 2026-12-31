@@ -69,13 +69,15 @@ TRADUCCION="
          case
            when m.role in ('admin','maestro','coach','competitor','judge') then m.role
            when m.role = 'student' then 'competitor'
+           when m.role = 'member'  then 'competitor'
          end as esperado_campeonatos,
          case
            when m.role in ('admin','teacher','student') then m.role
            when m.role = 'owner'      then 'admin'
-           when m.role = 'maestro'    then 'teacher'
+           when m.role = 'maestro'    then 'admin'
            when m.role = 'coach'      then 'teacher'
            when m.role = 'competitor' then 'student'
+           when m.role = 'member'     then 'student'
          end as esperado_academy
     from ecosystem.org_members m;
 "

@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join } from 'node:path';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns } from 'drizzle-orm';
 import {
   referenceFigures,
   figureAttempts,
@@ -8,11 +8,19 @@ import {
   academyUsers,
 } from '@dinamyt/academy-db';
 import { requireAcademy } from '../plugins/auth';
-import { esMaestroDe } from '../lib/users';
-import { esUuid, matriculaDe, gradosAccesibles } from '../lib/enrollments';
+import { exigirMaestroDe } from '../lib/users';
+import { esUuid } from '../lib/enrollments';
+import {
+  destino,
+  loVisible,
+  publicadoParaEditar,
+  publicadoParaVer,
+  type Destino,
+} from '../lib/publicar';
+import { Rechazo } from '../lib/rechazo';
 import { notificar } from '../lib/notify';
 import { registrarActividad } from '../lib/activity';
-import { guardarArchivoSeguro, borrarArchivoSubido, ErrorSubida } from '../lib/uploads';
+import { guardarArchivoSeguro, borrarArchivoSubido } from '../lib/uploads';
 import { config } from '../config';
 import { carpetaResultados } from '../lib/rutas';
 
@@ -21,8 +29,8 @@ import { carpetaResultados } from '../lib/rutas';
 async function recibirVideo(
   req: FastifyRequest,
   subcarpeta: string,
-): Promise<{ campos: Record<string, string>; videoRel: string | null }> {
-  const campos: Record<string, string> = {};
+): Promise<{ campos: Record<string, string | undefined>; videoRel: string | null }> {
+  const campos: Record<string, string | undefined> = {};
   let videoRel: string | null = null;
   for await (const parte of req.parts()) {
     if (parte.type === 'file') {
@@ -42,72 +50,50 @@ export async function figurasRoutes(app: FastifyInstance) {
     '/figuras/references',
     { preHandler: requireAcademy(['teacher', 'admin']) },
     async (req, reply) => {
-      let campos: Record<string, string>;
-      let videoRel: string | null;
-      try {
-        ({ campos, videoRel } = await recibirVideo(req, 'figuras/referencias'));
-      } catch (err) {
-        if (err instanceof ErrorSubida) return reply.code(422).send({ error: err.message });
-        throw err;
-      }
-      // Si algo falla después de guardar el video, se borra (sin huérfanos).
-      const rechazar = async (codigo: number, error: string) => {
-        if (videoRel) await borrarArchivoSubido(videoRel);
-        return reply.code(codigo).send({ error });
-      };
-
-      const { martialArtId, gradeId, name, description } = campos;
-      if (!esUuid(martialArtId) || !esUuid(gradeId)) {
-        return rechazar(422, 'martialArtId y gradeId son obligatorios.');
-      }
-      if (!name?.trim()) {
-        return rechazar(422, 'La figura necesita un nombre.');
-      }
+      const db = req.server.db;
+      const quien = req.academy!;
+      const { campos, videoRel } = await recibirVideo(req, 'figuras/referencias');
       if (!videoRel) {
         return reply.code(422).send({ error: 'Adjunta el video de la figura (mp4/webm).' });
       }
-      const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, martialArtId))) {
-        return rechazar(403, 'No tienes asignada esta arte marcial.');
-      }
-      const [grado] = await db
-        .select()
-        .from(grades)
-        .where(eq(grades.id, gradeId))
-        .limit(1);
-      if (!grado || grado.martialArtId !== martialArtId) {
-        return rechazar(422, 'El grado no pertenece a esa arte marcial.');
-      }
-
-      // Extraer pose/ángulos de la referencia (una sola vez, se reutilizan).
       const anglesRel = `${videoRel}.npz`;
+      let para: Destino;
+      let nombre: string | undefined;
       let detectionRate: number;
       try {
-        const r = await req.server.figurasClient.extract(
-          join(config.uploadsDir, videoRel),
-          join(config.uploadsDir, anglesRel),
-        );
+        nombre = campos.name?.trim();
+        if (!nombre) throw new Rechazo(422, 'La figura necesita un nombre.');
+        para = await destino(db, quien, campos.martialArtId, campos.gradeId);
+        // Extraer pose/ángulos de la referencia (una sola vez, se reutilizan).
+        const r = await req.server.figurasClient
+          .extract(join(config.uploadsDir, videoRel), join(config.uploadsDir, anglesRel))
+          .catch((err) => {
+            req.log?.error?.(err);
+            throw new Rechazo(
+              502,
+              'El servicio de figuras no pudo procesar el video de referencia. ¿Está corriendo academy-figuras (:3009)?',
+            );
+          });
         detectionRate = r.detectionRate;
       } catch (err) {
-        req.log?.error?.(err);
+        // El video ya se guardó y no se va a usar: fuera del disco.
+        await borrarArchivoSubido(videoRel);
         await borrarArchivoSubido(anglesRel);
-        return rechazar(
-          502,
-          'El servicio de figuras no pudo procesar el video de referencia. ¿Está corriendo academy-figuras (:3009)?',
-        );
+        throw err;
       }
 
       const [figura] = await db
         .insert(referenceFigures)
         .values({
-          martialArtId,
-          gradeId,
-          name: name.trim(),
-          description: description || null,
+          clubId: quien.club.id,
+          martialArtId: para.arte.id,
+          gradeId: para.gradeId,
+          name: nombre,
+          description: campos.description || null,
           videoPath: videoRel,
           anglesPath: anglesRel,
           detectionRate: detectionRate.toFixed(1),
-          uploadedByUserId: req.user!.sub,
+          uploadedByUserId: quien.sub,
         })
         .returning();
       return reply.code(201).send(figura);
@@ -115,60 +101,51 @@ export async function figurasRoutes(app: FastifyInstance) {
   );
 
   // ── GET /figuras/references?martialArtId= — catálogo según rol ────────────
-  app.get('/figuras/references', { preHandler: requireAcademy() }, async (req, reply) => {
+  app.get('/figuras/references', { preHandler: requireAcademy() }, async (req) => {
     const { martialArtId } = req.query as { martialArtId?: string };
-    if (!esUuid(martialArtId)) {
-      return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-    }
     const db = req.server.db;
-    const base = and(
-      eq(referenceFigures.martialArtId, martialArtId),
-      eq(referenceFigures.isDeleted, false),
-    );
-
-    if (req.academy!.rol === 'student') {
-      const mat = await matriculaDe(db, req.user!.sub, martialArtId);
-      if (!mat) {
-        return reply.code(403).send({ error: 'No estás matriculado en esta arte marcial.' });
-      }
-      const accesibles = await gradosAccesibles(db, martialArtId, mat.gradoActual.orderIndex);
-      const lista = accesibles.length
-        ? await db
-            .select()
-            .from(referenceFigures)
-            .where(and(base, inArray(referenceFigures.gradeId, accesibles.map((g) => g.id))))
-            .orderBy(desc(referenceFigures.createdAt))
-        : [];
-      return lista;
-    }
-
-    if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, martialArtId))) {
-      return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-    }
+    const { visible } = await loVisible(db, req.academy!, referenceFigures, martialArtId);
     return db
-      .select()
+      .select({
+        ...getTableColumns(referenceFigures),
+        /** También si es de un cinturón que la lista del club ya no trae. */
+        gradoNombre: grades.name,
+      })
       .from(referenceFigures)
-      .where(base)
+      .leftJoin(grades, eq(grades.id, referenceFigures.gradeId))
+      .where(visible)
       .orderBy(desc(referenceFigures.createdAt));
   });
+
+  // ── PATCH /figuras/references/:id — pasarla a otro cinturón ───────────────
+  app.patch(
+    '/figuras/references/:id',
+    { preHandler: requireAcademy(['teacher', 'admin']) },
+    async (req) => {
+      const { id } = req.params as { id: string };
+      const body = (req.body ?? {}) as { gradeId?: string | null };
+      const db = req.server.db;
+      const quien = req.academy!;
+      const fig = await publicadoParaEditar(db, quien, referenceFigures, id);
+      const { gradeId } = await destino(db, quien, fig.martialArtId, body.gradeId);
+      const [figura] = await db
+        .update(referenceFigures)
+        .set({ gradeId })
+        .where(eq(referenceFigures.id, id))
+        .returning();
+      return figura;
+    },
+  );
 
   // ── DELETE /figuras/references/:id — soft delete ──────────────────────────
   app.delete(
     '/figuras/references/:id',
     { preHandler: requireAcademy(['teacher', 'admin']) },
-    async (req, reply) => {
+    async (req) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [fig] = await db
-        .select()
-        .from(referenceFigures)
-        .where(and(eq(referenceFigures.id, id), eq(referenceFigures.isDeleted, false)))
-        .limit(1);
-      if (!fig) return reply.code(404).send({ error: 'Figura no encontrada.' });
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, fig.martialArtId))) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const quien = req.academy!;
+      await publicadoParaEditar(db, quien, referenceFigures, id);
       await db
         .update(referenceFigures)
         .set({ isDeleted: true })
@@ -183,32 +160,11 @@ export async function figurasRoutes(app: FastifyInstance) {
     { preHandler: requireAcademy(['student']) },
     async (req, reply) => {
       const { id } = req.params as { id: string };
-      if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
       const db = req.server.db;
-      const [fig] = await db
-        .select()
-        .from(referenceFigures)
-        .where(and(eq(referenceFigures.id, id), eq(referenceFigures.isDeleted, false)))
-        .limit(1);
-      if (!fig) return reply.code(404).send({ error: 'Figura no encontrada.' });
+      const quien = req.academy!;
+      const { fila: fig, entrena } = await publicadoParaVer(db, quien, referenceFigures, id);
 
-      // Solo figuras de su grado o anteriores (mismo bloqueo del contenido).
-      const mat = await matriculaDe(db, req.user!.sub, fig.martialArtId);
-      if (!mat) return reply.code(403).send({ error: 'No estás matriculado.' });
-      const accesibles = await gradosAccesibles(db, fig.martialArtId, mat.gradoActual.orderIndex);
-      if (!accesibles.some((g) => g.id === fig.gradeId)) {
-        return reply
-          .code(403)
-          .send({ error: 'Esta figura pertenece a un grado superior (bloqueada).' });
-      }
-
-      let videoRel: string | null;
-      try {
-        ({ videoRel } = await recibirVideo(req, 'figuras/intentos'));
-      } catch (err) {
-        if (err instanceof ErrorSubida) return reply.code(422).send({ error: err.message });
-        throw err;
-      }
+      const { videoRel } = await recibirVideo(req, 'figuras/intentos');
       if (!videoRel) {
         return reply.code(422).send({ error: 'Adjunta el video de tu ejecución (mp4/webm).' });
       }
@@ -217,15 +173,16 @@ export async function figurasRoutes(app: FastifyInstance) {
         .insert(figureAttempts)
         .values({
           referenceFigureId: fig.id,
-          studentUserId: req.user!.sub,
+          studentUserId: quien.sub,
           videoPath: videoRel,
-          gradeNameSnapshot: mat.gradoActual.name,
+          gradeNameSnapshot: entrena?.matricula.beltName,
         })
         .returning();
 
       // Bitácora: figura enviada al análisis.
       await registrarActividad(db, {
-        userId: req.user!.sub,
+        clubId: quien.club.id,
+        userId: quien.sub,
         type: 'intento_figura',
         detail: `Envió su figura «${fig.name}» al análisis`,
         martialArtId: fig.martialArtId,
@@ -254,7 +211,7 @@ export async function figurasRoutes(app: FastifyInstance) {
               completedAt: new Date(),
             })
             .where(eq(figureAttempts.id, intento.id));
-          await notificar(db, [intento.studentUserId], {
+          await notificar(db, quien.club.id, [intento.studentUserId], {
             type: 'figura_lista',
             title: `🥋 Tu figura «${fig.name}» fue analizada: ${Math.round(r.overallScore)}/100`,
             link: '/figuras',
@@ -280,34 +237,26 @@ export async function figurasRoutes(app: FastifyInstance) {
     const { id } = req.params as { id: string };
     if (!esUuid(id)) return reply.code(400).send({ error: 'Id inválido.' });
     const db = req.server.db;
-    const [intento] = await db
-      .select()
+    const quien = req.academy!;
+    const [fila] = await db
+      .select({ intento: figureAttempts, figura: referenceFigures })
       .from(figureAttempts)
-      .where(eq(figureAttempts.id, id))
-      .limit(1);
-    if (!intento) return reply.code(404).send({ error: 'Intento no encontrado.' });
-    const [fig] = await db
-      .select()
-      .from(referenceFigures)
-      .where(eq(referenceFigures.id, intento.referenceFigureId))
-      .limit(1);
-    const esPropio = intento.studentUserId === req.user!.sub;
-    if (
-      !esPropio &&
-      (req.academy!.rol === 'student' ||
-        !(await esMaestroDe(db, req.academy!.rol, req.user!.sub, fig.martialArtId)))
-    ) {
-      return reply.code(403).send({ error: 'No puedes ver este intento.' });
-    }
-    return { ...intento, figura: fig };
+      .innerJoin(referenceFigures, eq(referenceFigures.id, figureAttempts.referenceFigureId))
+      .where(and(eq(figureAttempts.id, id), eq(referenceFigures.clubId, quien.club.id)));
+    if (!fila) return reply.code(404).send({ error: 'Intento no encontrado.' });
+    if (fila.intento.studentUserId !== quien.sub)
+      await exigirMaestroDe(db, quien, fila.figura.martialArtId);
+    return { ...fila.intento, figura: fila.figura };
   });
 
   // ── GET /figuras/attempts?martialArtId=|mine=1 — historial ────────────────
-  app.get('/figuras/attempts', { preHandler: requireAcademy() }, async (req, reply) => {
+  app.get('/figuras/attempts', { preHandler: requireAcademy() }, async (req) => {
     const { martialArtId, mine } = req.query as { martialArtId?: string; mine?: string };
     const db = req.server.db;
+    const quien = req.academy!;
+    const delClub = eq(referenceFigures.clubId, quien.club.id);
 
-    if (mine === '1' || req.academy!.rol === 'student') {
+    if (mine === '1' || quien.rol === 'student') {
       return db
         .select({
           id: figureAttempts.id,
@@ -320,17 +269,12 @@ export async function figurasRoutes(app: FastifyInstance) {
         })
         .from(figureAttempts)
         .innerJoin(referenceFigures, eq(referenceFigures.id, figureAttempts.referenceFigureId))
-        .where(eq(figureAttempts.studentUserId, req.user!.sub))
+        .where(and(delClub, eq(figureAttempts.studentUserId, quien.sub)))
         .orderBy(desc(figureAttempts.createdAt))
         .limit(30);
     }
 
-    if (!esUuid(martialArtId)) {
-      return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-    }
-    if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, martialArtId))) {
-      return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-    }
+    const arte = await exigirMaestroDe(db, quien, martialArtId);
     return db
       .select({
         id: figureAttempts.id,
@@ -346,7 +290,7 @@ export async function figurasRoutes(app: FastifyInstance) {
       .from(figureAttempts)
       .innerJoin(referenceFigures, eq(referenceFigures.id, figureAttempts.referenceFigureId))
       .leftJoin(academyUsers, eq(academyUsers.ecosystemUserId, figureAttempts.studentUserId))
-      .where(eq(referenceFigures.martialArtId, martialArtId))
+      .where(and(delClub, eq(referenceFigures.martialArtId, arte.id)))
       .orderBy(desc(figureAttempts.createdAt))
       .limit(50);
   });

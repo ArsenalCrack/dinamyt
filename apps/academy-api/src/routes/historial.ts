@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { activityLog, academyUsers, enrollments } from '@dinamyt/academy-db';
 import { requireAcademy } from '../plugins/auth';
-import { esMaestroDe } from '../lib/users';
+import { exigirMaestroDe } from '../lib/users';
 import { esUuid } from '../lib/enrollments';
 
 const TIPOS = [
@@ -27,13 +27,9 @@ export async function historialRoutes(app: FastifyInstance) {
         type?: string;
         limit?: string;
       };
-      if (!esUuid(martialArtId)) {
-        return reply.code(400).send({ error: 'martialArtId es obligatorio.' });
-      }
       const db = req.server.db;
-      if (!(await esMaestroDe(db, req.academy!.rol, req.user!.sub, martialArtId))) {
-        return reply.code(403).send({ error: 'No tienes asignada esta arte marcial.' });
-      }
+      const { club } = req.academy!;
+      const { id: arteId } = await exigirMaestroDe(db, req.academy!, martialArtId);
       if (type && !TIPOS.includes(type as (typeof TIPOS)[number])) {
         return reply.code(422).send({ error: 'Tipo de evento inválido.' });
       }
@@ -42,7 +38,13 @@ export async function historialRoutes(app: FastifyInstance) {
       const matriculados = await db
         .select({ id: enrollments.studentUserId })
         .from(enrollments)
-        .where(eq(enrollments.martialArtId, martialArtId));
+        .where(
+          and(
+            eq(enrollments.clubId, club.id),
+            eq(enrollments.martialArtId, arteId),
+            eq(enrollments.isActive, true),
+          ),
+        );
       let ids = matriculados.map((m) => m.id);
       if (studentUserId) {
         if (!esUuid(studentUserId)) {
@@ -58,9 +60,10 @@ export async function historialRoutes(app: FastifyInstance) {
       if (ids.length === 0) return [];
 
       const condiciones = [
+        eq(activityLog.clubId, club.id),
         inArray(activityLog.userId, ids),
         // Eventos del arte + los globales (ingresos no tienen arte).
-        or(eq(activityLog.martialArtId, martialArtId), isNull(activityLog.martialArtId)),
+        or(eq(activityLog.martialArtId, arteId), isNull(activityLog.martialArtId)),
       ];
       if (type) condiciones.push(eq(activityLog.type, type));
 

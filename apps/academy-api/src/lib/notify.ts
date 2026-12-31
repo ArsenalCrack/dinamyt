@@ -1,11 +1,13 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import {
   notifications,
   enrollments,
-  teacherMartialArts,
   academyUsers,
+  clubMembers,
   type Db,
 } from '@dinamyt/academy-db';
+import { porElQueVa, type ArteDelClub } from './enrollments';
+import { asignadasEn, laEnsena } from './users';
 
 export interface Aviso {
   type: string;
@@ -32,7 +34,12 @@ export interface Aviso {
  * desde el cambio— recibe `null` y el texto se escribe como antes, con la del
  * servidor.
  */
-export async function notificar(db: Db, userIds: string[], aviso: Aviso) {
+export async function notificar(
+  db: Db,
+  clubId: string,
+  userIds: string[],
+  aviso: Aviso,
+) {
   const unicos = [...new Set(userIds)].filter(Boolean);
   if (unicos.length === 0) return;
 
@@ -47,6 +54,7 @@ export async function notificar(db: Db, userIds: string[], aviso: Aviso) {
 
   await db.insert(notifications).values(
     unicos.map((userId) => ({
+      clubId,
       userId,
       type: aviso.type,
       title: aviso.title,
@@ -59,30 +67,48 @@ export async function notificar(db: Db, userIds: string[], aviso: Aviso) {
   );
 }
 
-/** Estudiantes matriculados en un arte (opcionalmente solo de un grado). */
+/** Alumnos del club en un arte. Con cinturón, solo los que están en él: quien
+ *  todavía no tiene ninguno está en el primero. */
 export async function estudiantesDe(
   db: Db,
-  martialArtId: string,
-  gradeId?: string | null,
+  clubId: string,
+  arte: ArteDelClub,
+  gradeId: string | null,
 ): Promise<string[]> {
-  const cond = gradeId
-    ? and(
-        eq(enrollments.martialArtId, martialArtId),
-        eq(enrollments.currentGradeId, gradeId),
-      )
-    : eq(enrollments.martialArtId, martialArtId);
   const filas = await db
-    .select({ id: enrollments.studentUserId })
+    .select({ id: enrollments.studentUserId, grado: enrollments.currentGradeId })
     .from(enrollments)
-    .where(cond);
-  return filas.map((f) => f.id);
+    .where(
+      and(
+        eq(enrollments.clubId, clubId),
+        eq(enrollments.martialArtId, arte.id),
+        eq(enrollments.isActive, true),
+      ),
+    );
+  return filas
+    .filter((f) => gradeId === null || porElQueVa(arte, f.grado)?.id === gradeId)
+    .map((f) => f.id);
 }
 
-/** Maestros asignados a un arte marcial. */
-export async function maestrosDe(db: Db, martialArtId: string): Promise<string[]> {
-  const filas = await db
-    .select({ id: teacherMartialArts.teacherUserId })
-    .from(teacherMartialArts)
-    .where(eq(teacherMartialArts.martialArtId, martialArtId));
-  return filas.map((f) => f.id);
+/** Quien enseña un arte en el club: los que lo administran, y los maestros que
+ *  la den. */
+export async function maestrosDe(
+  db: Db,
+  clubId: string,
+  martialArtId: string,
+): Promise<string[]> {
+  const personas = await db
+    .select({ id: clubMembers.userId, role: clubMembers.role })
+    .from(clubMembers)
+    .where(
+      and(
+        eq(clubMembers.clubId, clubId),
+        eq(clubMembers.isActive, true),
+        ne(clubMembers.role, 'student'),
+      ),
+    );
+  const asignadas = await asignadasEn(db, clubId);
+  return personas
+    .filter(({ id, role }) => laEnsena(role, asignadas.get(id), martialArtId))
+    .map((p) => p.id);
 }

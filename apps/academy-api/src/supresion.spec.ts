@@ -6,59 +6,56 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { createTestDb } from '@dinamyt/academy-db/testing';
 import {
-  seedAcademy,
   academyUsers,
   activityLog,
   announcements,
   answers,
   attempts,
+  clubMembers,
   contents,
   contentViews,
   enrollments,
   evaluations,
   figureAttempts,
   gradeAdvancements,
-  grades,
-  martialArts,
   notifications,
   questionBank,
   questions,
   referenceFigures,
   teacherMartialArts,
-  teacherRequests,
   type Db,
 } from '@dinamyt/academy-db';
-import { buildApp } from './app';
+import { enMarcha, uuid } from './pruebas/academia';
 import { borrarArchivos, NOMBRE_BORRADA, suprimirPersona } from './lib/suprimir-persona';
 
 // Borrar una cuenta llega a Academy por `POST /sync/supresion` (OPERAR §4.15).
 // Lo que importa: que se vaya lo de la persona y NADA de los demás.
 describe('POST /sync/supresion', () => {
-  const ADMIN = '00000000-0000-0000-0000-000000000051';
-  const MAESTRO = '00000000-0000-0000-0000-000000000052';
-  const ALUMNO = '00000000-0000-0000-0000-000000000053';
-  const OTRO = '00000000-0000-0000-0000-000000000054';
+  const ADMIN = uuid('a1');
+  const MAESTRO = uuid('a2');
+  const ALUMNO = uuid('a3');
+  const OTRO = uuid('a4');
   const SECRETO = 'secreto-de-prueba';
 
   let db: Db;
   let app: FastifyInstance;
+  let todo: Awaited<ReturnType<typeof enMarcha>>;
   let ids: Awaited<ReturnType<typeof sembrar>>;
 
-  async function sembrar() {
-    const [arte] = await db.select().from(martialArts).limit(1);
-    const [grado] = await db.select().from(grades).where(eq(grades.martialArtId, arte.id)).limit(1);
-    const base = { martialArtId: arte.id, gradeId: grado.id };
+  /** El club ya tiene a su gente; aquí van un alumno más y lo que hicieron. */
+  async function sembrar({ condor, hapkido, blanco, matricula }: Awaited<ReturnType<typeof enMarcha>>) {
+    const clubId = condor.id;
+    const martialArtId: string = hapkido.id;
+    const base = { clubId, martialArtId, gradeId: blanco.id as string };
 
-    await db.insert(academyUsers).values([
-      { ecosystemUserId: MAESTRO, fullName: 'Maestro Uno', email: 'maestro@x.co' },
-      { ecosystemUserId: ALUMNO, fullName: 'Alumno Uno', email: 'alumno@x.co' },
-      { ecosystemUserId: OTRO, fullName: 'Alumno Dos', email: 'otro@x.co' },
-    ]);
+    await db
+      .insert(academyUsers)
+      .values({ ecosystemUserId: OTRO, fullName: 'Alumno Dos', email: 'otro@x.co' });
+    await db.insert(clubMembers).values({ clubId, userId: OTRO, role: 'student' });
     await db.insert(teacherMartialArts).values([
-      { teacherUserId: MAESTRO, martialArtId: arte.id, assignedByUserId: ADMIN },
-      { teacherUserId: ADMIN, martialArtId: arte.id, assignedByUserId: MAESTRO },
+      { clubId, teacherUserId: MAESTRO, martialArtId, assignedByUserId: ADMIN },
+      { clubId, teacherUserId: ADMIN, martialArtId, assignedByUserId: MAESTRO },
     ]);
     const [contenido] = await db
       .insert(contents)
@@ -88,20 +85,23 @@ describe('POST /sync/supresion', () => {
       { attemptId: intentoOtro.id, questionId: pregunta.id, evidenceUrl: 'evidencias/b.mp4' },
     ]);
     await db.insert(notifications).values([
-      { userId: MAESTRO, type: 'por_revisar', title: '📥 Alumno Uno entregó «Tarea»', link: `/maestro/revisar/${intentoAlumno.id}` },
-      { userId: MAESTRO, type: 'por_revisar', title: '📥 Alumno Dos entregó «Tarea»', link: `/maestro/revisar/${intentoOtro.id}` },
-      { userId: ALUMNO, type: 'calificado', title: 'Calificada' },
+      { clubId, userId: MAESTRO, type: 'por_revisar', title: '📥 Alumno Uno entregó «Tarea»', link: `/maestro/revisar/${intentoAlumno.id}` },
+      { clubId, userId: MAESTRO, type: 'por_revisar', title: '📥 Alumno Dos entregó «Tarea»', link: `/maestro/revisar/${intentoOtro.id}` },
+      { clubId, userId: ALUMNO, type: 'calificado', title: 'Calificada' },
     ]);
-    const [matAlumno, matOtro] = await db
+    const [matOtro] = await db
       .insert(enrollments)
-      .values([
-        { studentUserId: ALUMNO, martialArtId: arte.id, currentGradeId: grado.id },
-        { studentUserId: OTRO, martialArtId: arte.id, currentGradeId: grado.id },
-      ])
+      .values({ clubId, studentUserId: OTRO, martialArtId, currentGradeId: blanco.id })
       .returning();
+    const ascenso = {
+      toGradeId: blanco.id as string,
+      toGradeName: 'Blanco',
+      approvedByUserId: MAESTRO,
+      approvedByName: 'Maestro Uno',
+    };
     await db.insert(gradeAdvancements).values([
-      { enrollmentId: matAlumno.id, toGradeId: grado.id, toGradeName: grado.name, approvedByUserId: MAESTRO, approvedByName: 'Maestro Uno', certificateUrl: 'certificados/a.pdf' },
-      { enrollmentId: matOtro.id, toGradeId: grado.id, toGradeName: grado.name, approvedByUserId: MAESTRO, approvedByName: 'Maestro Uno' },
+      { ...ascenso, enrollmentId: matricula.id, certificateUrl: 'certificados/a.pdf' },
+      { ...ascenso, enrollmentId: matOtro.id },
     ]);
     const [referencia] = await db
       .insert(referenceFigures)
@@ -112,21 +112,22 @@ describe('POST /sync/supresion', () => {
       { referenceFigureId: referencia.id, studentUserId: OTRO, videoPath: 'figuras/intentos/b.webm' },
     ]);
     await db.insert(announcements).values({
-      martialArtId: arte.id,
+      clubId,
+      martialArtId,
       title: 'Examen el sábado',
       createdByUserId: MAESTRO,
       createdByName: 'Maestro Uno',
     });
     await db.insert(questionBank).values({
+      clubId,
       teacherUserId: MAESTRO,
-      martialArtId: arte.id,
+      martialArtId,
       type: 'evidencia',
       prompt: 'Plantilla',
     });
-    await db.insert(teacherRequests).values({ userId: ALUMNO, fullName: 'Alumno Uno' });
     await db.insert(activityLog).values([
-      { userId: ALUMNO, type: 'ingreso' },
-      { userId: OTRO, type: 'ingreso' },
+      { clubId, userId: ALUMNO, type: 'ingreso' },
+      { clubId, userId: OTRO, type: 'ingreso' },
     ]);
     return { intentoOtro, matOtro };
   }
@@ -144,16 +145,12 @@ describe('POST /sync/supresion', () => {
 
   beforeEach(async () => {
     vi.stubEnv('ECOSYSTEM_SYNC_SECRET', SECRETO);
-    db = (await createTestDb()) as unknown as Db;
-    await seedAcademy(db);
-    app = buildApp({ db, verifyToken: async () => { throw new Error('sin tokens aquí'); } });
-    ids = await sembrar();
+    todo = await enMarcha();
+    ({ app, db } = todo);
+    ids = await sembrar(todo);
   });
 
-  afterEach(async () => {
-    vi.unstubAllEnvs();
-    await app.close();
-  });
+  afterEach(() => vi.unstubAllEnvs());
 
   it('sin secreto puesto la ruta no existe; con otro secreto, 401; sin UUID, 400', async () => {
     expect((await pedir(ALUMNO, 'otro')).statusCode).toBe(401);
@@ -176,12 +173,13 @@ describe('POST /sync/supresion', () => {
     expect(await cuantas(figureAttempts, eq(figureAttempts.studentUserId, ALUMNO))).toBe(0);
     expect(await cuantas(notifications, eq(notifications.userId, ALUMNO))).toBe(0);
     expect(await cuantas(activityLog, eq(activityLog.userId, ALUMNO))).toBe(0);
-    expect(await cuantas(teacherRequests, eq(teacherRequests.userId, ALUMNO))).toBe(0);
+    expect(await cuantas(clubMembers, eq(clubMembers.userId, ALUMNO))).toBe(0);
     // El aviso con su nombre en la campana del maestro, también.
     const campana = await db.select().from(notifications).where(eq(notifications.userId, MAESTRO));
     expect(campana.map((n) => n.title)).toEqual(['📥 Alumno Dos entregó «Tarea»']);
 
     // Lo del otro alumno, intacto.
+    expect(await cuantas(clubMembers, eq(clubMembers.userId, OTRO))).toBe(1);
     expect(await cuantas(attempts, eq(attempts.studentUserId, OTRO))).toBe(1);
     expect(await cuantas(answers, eq(answers.attemptId, ids.intentoOtro.id))).toBe(1);
     expect(await cuantas(contentViews, eq(contentViews.studentUserId, OTRO))).toBe(1);
@@ -193,12 +191,44 @@ describe('POST /sync/supresion', () => {
     expect((await pedir(ALUMNO)).statusCode).toBe(200);
   });
 
+  it('quien entraba al club mientras se borraba no la devuelve', async () => {
+    const { como, gente, condor, portal } = todo;
+    app.clubes.olvidar(condor.id);
+    // El dueño entra: el portal ya contestó con ella dentro, y tarda en llegar.
+    let soltar = () => {};
+    const preguntado = new Promise<void>((yaPregunto) => {
+      portal.antesDeContestar = () => {
+        yaPregunto();
+        return new Promise<void>((listo) => (soltar = listo));
+      };
+    });
+    const entrando = como(gente.dueno).get('/me');
+    await preguntado;
+    expect((await pedir(ALUMNO)).statusCode).toBe(200);
+    soltar();
+    expect((await entrando).estado).toBe(200);
+
+    expect(await cuantas(academyUsers, eq(academyUsers.ecosystemUserId, ALUMNO))).toBe(0);
+    expect(await cuantas(clubMembers, eq(clubMembers.userId, ALUMNO))).toBe(0);
+  });
+
+  it('ni ella misma, con la pestaña abierta de antes', async () => {
+    const { cabeceras, gente, condor } = todo;
+    const headers = cabeceras(gente.alumno);
+    const entrar = () => app.inject({ method: 'GET', url: '/me', headers });
+    expect((await entrar()).statusCode).toBe(200);
+    condor.gente.delete(gente.alumno); // al portal ya no le sale
+    await pedir(ALUMNO);
+    expect((await entrar()).statusCode).toBe(403);
+    expect(await cuantas(academyUsers, eq(academyUsers.ecosystemUserId, ALUMNO))).toBe(0);
+  });
+
   it('un archivo que otra respuesta también nombra no se borra', async () => {
     await db
       .update(answers)
       .set({ evidenceUrl: 'evidencias/a.mp4' })
       .where(eq(answers.attemptId, ids.intentoOtro.id));
-    const { archivos } = await suprimirPersona(db, ALUMNO);
+    const { archivos } = await suprimirPersona(db, app.clubes, ALUMNO);
     expect(archivos).not.toContain('evidencias/a.mp4');
     expect(archivos).toContain('certificados/a.pdf');
   });

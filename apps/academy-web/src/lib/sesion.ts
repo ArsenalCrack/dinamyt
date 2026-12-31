@@ -1,5 +1,7 @@
 'use client';
 
+import type { JwtPayload } from '@dinamyt/shared';
+
 /**
  * La sesión de Academy, en el lado del navegador.
  *
@@ -104,10 +106,12 @@ export function olvidarToken() {
 }
 
 /** Payload del pase, sin verificar la firma. Solo para pintar. */
-export function leerPase(token: string): Record<string, unknown> | null {
+export function leerPase(token: string): (Partial<JwtPayload> & { exp?: number }) | null {
   try {
-    const parte = token.split('.')[1];
-    return JSON.parse(atob(parte.replace(/-/g, '+').replace(/_/g, '/')));
+    const parte = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    // `atob` devuelve bytes, no letras: leído tal cual, «Muñoz» sale «MuÃ±oz».
+    const bytes = Uint8Array.from(atob(parte), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return null;
   }

@@ -1,5 +1,6 @@
 import { uuid, varchar, text, timestamp, index } from 'drizzle-orm/pg-core';
 import { aca } from './_schema';
+import { clubs } from './clubes';
 
 // ── Historial de actividad (bitácora para el maestro) ───────────────────────
 
@@ -11,6 +12,9 @@ export const activityLog = aca.table(
   'activity_log',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    clubId: uuid('club_id')
+      .notNull()
+      .references(() => clubs.id),
     /** UUID de la persona en el ecosistema. */
     userId: uuid('user_id').notNull(),
     /** ingreso | contenido_visto | entrega | intento_figura | avance_grado. */
@@ -25,6 +29,6 @@ export const activityLog = aca.table(
   },
   (t) => [
     index('ix_activity_user').on(t.userId, t.createdAt),
-    index('ix_activity_type').on(t.type, t.createdAt),
+    index('ix_activity_club').on(t.clubId, t.createdAt),
   ],
 );

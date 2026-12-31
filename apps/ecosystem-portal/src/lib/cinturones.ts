@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { suCinturon } from '@dinamyt/shared';
 import api from './api';
 import type { GradoCatalogo } from './catalogo';
 
@@ -34,22 +35,6 @@ export interface ArtesDePersona {
   disciplines: DisciplinaDePersona[];
 }
 
-/** El punto de color: uno solo, o los dos repartidos como en el cinturón. */
-export function fondoCinturon({ color, secondaryColor, pattern }: Pintura): string {
-  if (!secondaryColor) return color;
-  const [a, b] = [color, secondaryColor];
-  switch (pattern) {
-    case 'stripe':
-      return `linear-gradient(${a} 0 36%, ${b} 36% 64%, ${a} 64%)`;
-    case 'tip':
-      return `linear-gradient(90deg, ${a} 0 62%, ${b} 62%)`;
-    case 'bands':
-      return `linear-gradient(90deg, ${a} 0 18%, ${b} 18% 32%, ${a} 32% 43%, ${b} 43% 57%, ${a} 57% 68%, ${b} 68% 82%, ${a} 82%)`;
-    default:
-      return `linear-gradient(135deg, ${a} 0 50%, ${b} 50% 100%)`;
-  }
-}
-
 /** Lo que se elige en el desplegable, además de un cinturón por su id. */
 export const SIN_CINTURON = '';
 export const NO_LO_ENTRENA = 'no-lo-entrena';
@@ -71,9 +56,7 @@ function loGuardado(
   if (!suya) return { grado: varias ? NO_LO_ENTRENA : SIN_CINTURON, desde };
   if (!suya.currentGrade) return { grado: SIN_CINTURON, desde };
   const grados = arte.lists.flatMap((l) => l.grades);
-  // Por el nombre también: al copiar una lista, sus grados estrenan id.
-  const elSuyo =
-    grados.find((g) => g.id === suya.gradeId) ?? grados.find((g) => g.name === suya.currentGrade);
+  const elSuyo = suCinturon(grados, suya.gradeId, suya.currentGrade);
   return { grado: elSuyo?.id ?? EL_QUE_TIENE, desde };
 }
 

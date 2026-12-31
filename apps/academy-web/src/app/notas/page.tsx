@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
-  obtenerToken,
   getNotasAPI,
   getIntentosFiguraAPI,
   extraerError,
   type NotaFila,
   type IntentoFigura,
 } from '@/lib/api';
+import { useYo } from '@/components/PorteroAcademy';
+import { useI18n } from '@/lib/i18n';
 
 const ETIQUETA: Record<string, string> = {
   cuestionario: '📝 Cuestionario',
@@ -27,17 +27,14 @@ const fecha = (iso: string | null) =>
 /** Libreta de notas del estudiante: todas sus calificaciones (evaluaciones y
  *  figuras) con la observación del maestro. */
 export default function Notas() {
-  const router = useRouter();
+  const { t } = useI18n();
+  const { matriculas } = useYo();
   const [filas, setFilas] = useState<NotaFila[]>([]);
   const [figuras, setFiguras] = useState<IntentoFigura[]>([]);
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
     void (async () => {
       try {
         const [n, f] = await Promise.all([
@@ -52,8 +49,10 @@ export default function Notas() {
         setCargando(false);
       }
     })();
-  }, [router]);
+  }, []);
 
+  const cinturon = (nombre: string | null) =>
+    nombre && `${t('academy.cinturon')}: ${nombre}`;
   const calificadas = filas.filter((f) => f.finalScore !== null);
   const promedio = calificadas.length
     ? Math.round(
@@ -100,9 +99,14 @@ export default function Notas() {
                     <span className="badge">{ETIQUETA[f.kind] ?? f.kind}</span>
                     <span style={{ fontWeight: 600 }}>{f.evaluacion}</span>
                     <span className="muted" style={{ fontSize: '0.75rem' }}>
-                      {f.arteNombre}
-                      {f.gradeNameSnapshot ? ` · cinturón ${f.gradeNameSnapshot}` : ''} · intento{' '}
-                      {f.attemptNumber}/{f.maxAttempts} · {fecha(f.submittedAt)}
+                      {[
+                        matriculas.length > 1 && f.arteNombre,
+                        cinturon(f.gradeNameSnapshot),
+                        `Intento ${f.attemptNumber}/${f.maxAttempts}`,
+                        fecha(f.submittedAt),
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                     <span style={{ marginLeft: 'auto' }}>
                       {n !== null ? (
@@ -151,8 +155,9 @@ export default function Notas() {
                 <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <span>🥋 {f.nombre}</span>
                   <span className="muted" style={{ fontSize: '0.75rem' }}>
-                    {f.gradeNameSnapshot ? `cinturón ${f.gradeNameSnapshot} · ` : ''}
-                    {fecha(f.createdAt)}
+                    {[cinturon(f.gradeNameSnapshot), fecha(f.createdAt)]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                   <span className="mono" style={{ marginLeft: 'auto', fontWeight: 700, color: colorNota(n ?? 0) }}>
                     {n}/100

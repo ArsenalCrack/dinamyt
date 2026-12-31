@@ -1,4 +1,5 @@
 export * from './_schema';
+export * from './clubes';
 export * from './artes';
 export * from './usuarios';
 export * from './contenidos';

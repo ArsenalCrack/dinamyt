@@ -36,6 +36,9 @@
    tarjeta en lugar de romper el layout. (Fuera de @layer: Tailwind no emite
    dentro de la capa las clases que no reconoce en el contenido escaneado.) */
 .tabla-scroll { overflow-x: auto; }
+/* Y la tarjeta tiene que poder ser más angosta que su tabla: dentro de una
+   rejilla crecería con ella, y la página entera se saldría de la pantalla. */
+.card { min-width: 0; }
 
 /* ── Navegación responsive (fuera de @layer, misma razón que .tabla-scroll):
    en PC los enlaces van en línea; en móvil, un menú de hamburguesa. ── */
@@ -48,6 +51,111 @@
   .nav-user { display: flex; }
   .nav-burger { display: none; }
   .nav-movil { display: none; }
+}
+
+/* En qué club se está, para quien tiene más de uno. Debajo de la barra y no
+   dentro del menú: publicar en el que no era es fácil si hay que buscarlo. */
+.barra-club {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 1rem 0.55rem;
+  font-size: 0.8rem;
+}
+.barra-club label { flex-shrink: 0; }
+.barra-club select {
+  width: auto;
+  min-width: 0;
+  padding: 0.25rem 0.5rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+/* ── Academy no se abre (components/AcademyCerrada.tsx) ───────────────────
+   La misma casa que la pausa de Membresías (`.portero` en su globals.css):
+   barra, titular con su marcador al lado, franja y pie. */
+body:has(> .portero) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+body:has(> .portero) > footer { border-top: 0; }
+.portero {
+  flex: 1 0 auto;
+  display: grid;
+  align-content: center;
+  padding: 2rem 1rem;
+}
+.portero-cuerpo {
+  display: grid;
+  gap: 1.75rem;
+  width: 100%;
+  max-width: 1148px; /* 1180 menos los márgenes: al ras de la barra */
+  margin-inline: auto;
+}
+.portero-titulo {
+  margin: 0.75rem 0 1rem;
+  font-size: clamp(1.75rem, 1.1rem + 3.4vw, 3.25rem);
+  text-wrap: balance;
+}
+.portero-texto > p:not(.eyebrow) {
+  max-width: 34rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+.portero-texto > p:not(.eyebrow) + p { margin-top: 0.6rem; }
+.portero-marcador {
+  max-width: 34rem; /* en una columna, el ancho del texto */
+  padding: 0;
+  border-color: var(--border-strong);
+}
+.portero-marcador-fila {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.95rem 1.1rem;
+}
+.portero-marcador-fila + .portero-marcador-fila { border-top: 1px solid var(--border); }
+.portero-marcador-fila dt { flex-shrink: 0; font-weight: 600; }
+.portero-marcador-fila dd {
+  min-width: 0;
+  font-size: 0.875rem;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.portero-botones { display: grid; gap: 0.6rem; }
+.portero-botones .btn { padding: 0.7rem 1.25rem; font-size: 0.95rem; }
+.portero-botones .btn[aria-disabled='true'] { opacity: 0.5; cursor: progress; }
+@media (min-width: 560px) {
+  .portero-botones { display: flex; flex-wrap: wrap; }
+}
+@media (min-width: 900px) {
+  .portero-cuerpo {
+    grid-template: 'texto marcador' auto 'acciones marcador' 1fr / minmax(0, 7fr) minmax(0, 5fr);
+    column-gap: 3rem;
+  }
+  .portero-texto { grid-area: texto; }
+  .portero-marcador { grid-area: marcador; align-self: center; max-width: none; }
+  .portero-botones { grid-area: acciones; align-items: start; }
+}
+
+/* ── Diálogos: la caja de la casa (`.confirmar-caja`) sobre el `<dialog>` del
+   navegador, que ya encierra el foco, se va con Escape y lo devuelve. ── */
+dialog.confirmar-caja {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  /* El margen que en las otras cajas pone `.confirmar-fondo`. */
+  width: calc(100% - 2rem);
+  color: var(--text);
+}
+dialog.confirmar-caja::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(2px);
 }
 
 main { animation: aparecer 0.25s ease; }

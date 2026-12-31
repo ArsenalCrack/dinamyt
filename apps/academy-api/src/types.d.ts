@@ -1,7 +1,9 @@
 import 'fastify';
-import type { JwtPayload, AcademyRole } from '@dinamyt/shared';
+import type { JwtPayload } from '@dinamyt/shared';
 import type { Db } from '@dinamyt/academy-db';
-import type { UsuarioLocal } from './lib/users';
+import type { EnAcademy } from './lib/users';
+import type { Clubes } from './lib/clubes';
+import type { Portal } from './lib/portal';
 import type { FigurasClient } from './lib/figuras-client';
 
 declare module 'fastify' {
@@ -10,14 +12,17 @@ declare module 'fastify' {
     verifyToken: (token: string) => Promise<JwtPayload>;
     /** Conexión a la BD de Academy (inyectable para tests). */
     db: Db;
+    /** El portal: quién es quién en cada club (inyectable para tests). */
+    portal: Portal;
+    /** La copia local de los clubes, al día con el portal. */
+    clubes: Clubes;
     /** Cliente del microservicio de figuras (inyectable para tests). */
     figurasClient: FigurasClient;
   }
   interface FastifyRequest {
-    /** Payload del token, presente tras pasar un guard. */
+    /** Payload del token, presente tras pasar `requireAcademy`. */
     user?: JwtPayload;
-    /** Contexto local de Academy (usuario sincronizado + rol efectivo),
-     *  presente tras pasar `requireAcademy`. */
-    academy?: { usuario: UsuarioLocal; rol: AcademyRole };
+    /** Quién pide y desde qué club, presente tras pasar `requireAcademy`. */
+    academy?: EnAcademy;
   }
 }

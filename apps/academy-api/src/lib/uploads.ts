@@ -17,6 +17,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { Readable } from 'node:stream';
 import { config } from '../config';
+import { Rechazo } from './rechazo';
 
 export type ClaseArchivo = 'video' | 'imagen' | 'documento';
 
@@ -30,7 +31,11 @@ const REGLAS: Record<ClaseArchivo, { exts: string[]; maxBytes: number }> = {
   documento: { exts: ['.pdf'], maxBytes: 25 * MB },
 };
 
-export class ErrorSubida extends Error {}
+export class ErrorSubida extends Rechazo {
+  constructor(mensaje: string) {
+    super(422, mensaje);
+  }
+}
 
 export function claseDeExtension(ext: string): ClaseArchivo | null {
   const e = ext.toLowerCase();

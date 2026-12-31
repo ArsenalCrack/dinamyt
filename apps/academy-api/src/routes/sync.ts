@@ -37,7 +37,8 @@ export async function syncRoutes(app: FastifyInstance) {
     const ecoSub = (req.body as { ecoSub?: string } | null)?.ecoSub;
     if (!esUuid(ecoSub)) return reply.code(400).send({ error: 'ecoSub debe ser un UUID.' });
 
-    const loSuyo = await suprimirPersona(req.server.db, ecoSub);
+    const { db, clubes } = req.server;
+    const loSuyo = await suprimirPersona(db, clubes, ecoSub);
     await borrarArchivos(config.uploadsDir, loSuyo);
     return { ok: true };
   });

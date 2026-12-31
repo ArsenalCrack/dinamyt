@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { obtenerToken, getDashboardAPI, extraerError, type Anuncio } from '@/lib/api';
+import { getDashboardAPI, extraerError, type Anuncio } from '@/lib/api';
+import { SinArte } from '@/components/Artes';
 import { ClubBadge } from '@/components/ClubBadge';
+import { useYo } from '@/components/PorteroAcademy';
+import { useI18n } from '@/lib/i18n';
 
 const ETIQUETA: Record<string, string> = {
   cuestionario: 'Cuestionario',
@@ -43,20 +45,17 @@ interface FiguraResumen {
 
 /** Bandeja de pendientes: el punto de entrada diario de estudiantes y maestros. */
 export default function Tablero() {
-  const router = useRouter();
+  const { t } = useI18n();
+  const { matriculas, puedeAscender } = useYo();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [datos, setDatos] = useState<any>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
     getDashboardAPI()
       .then(setDatos)
       .catch((err) => setError(extraerError(err)));
-  }, [router]);
+  }, []);
 
   return (
     <main style={{ maxWidth: 900, margin: '0 auto', padding: '1.5rem 1rem 3rem' }}>
@@ -68,7 +67,9 @@ export default function Tablero() {
       {error && <p className="msg-error">{error}</p>}
       {!datos && !error && <p className="muted">Cargando pendientes…</p>}
 
-      {datos?.rol === 'student' && (
+      {datos?.sinArte && <SinArte />}
+
+      {datos?.rol === 'student' && !datos.sinArte && (
         <div style={{ display: 'grid', gap: '1rem' }}>
           <section className="card" style={{ padding: '1.1rem 1.25rem' }}>
             <h2 className="eyebrow" style={{ marginBottom: '0.6rem' }}>
@@ -87,7 +88,14 @@ export default function Tablero() {
                   >
                     <span className="badge badge-gold">{ETIQUETA[p.kind] ?? p.kind}</span>
                     <span style={{ fontWeight: 600 }}>{p.title}</span>
-                    <span className="muted" style={{ fontSize: '0.78rem' }}>{p.grado ? `Cinturón ${p.grado}` : p.arte}</span>
+                    <span className="muted" style={{ fontSize: '0.78rem' }}>
+                      {[
+                        matriculas.length > 1 && p.arte,
+                        p.grado && `${t('academy.cinturon')}: ${p.grado}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
                     {p.dueAt && (
                       <span className="badge badge-danger mono" style={{ marginLeft: 'auto' }}>
                         ⏰ Vence {fechaCorta(p.dueAt)}
@@ -213,12 +221,13 @@ export default function Tablero() {
                 ))
               )}
             </section>
-            {datos.rol === 'admin' && (
+            {puedeAscender && datos.alumnosSinArte > 0 && (
               <section className="card" style={{ padding: '1.1rem 1.25rem' }}>
-                <h2 className="eyebrow" style={{ marginBottom: '0.6rem' }}>Solicitudes de maestro</h2>
-                <p className="display mono" style={{ fontSize: '1.8rem' }}>{datos.solicitudesPendientes}</p>
-                <Link href="/admin" className="btn btn-outline btn-sm" style={{ marginTop: '0.4rem' }}>
-                  Ir a Administración
+                <h2 className="eyebrow" style={{ marginBottom: '0.6rem' }}>{t('tablero.sinArte')}</h2>
+                <p className="display mono" style={{ fontSize: '1.8rem' }}>{datos.alumnosSinArte}</p>
+                <p className="muted" style={{ fontSize: '0.85rem' }}>{t('tablero.sinArteTexto')}</p>
+                <Link href="/maestro#estudiantes" className="btn btn-outline btn-sm" style={{ marginTop: '0.4rem' }}>
+                  {t('tablero.ponersela')}
                 </Link>
               </section>
             )}

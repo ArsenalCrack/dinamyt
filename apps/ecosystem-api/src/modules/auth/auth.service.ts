@@ -17,10 +17,11 @@ import {
   subscriptionPlans,
   userSubscriptions,
 } from '../../db/schema';
-import { eq, and, gt, inArray, InferSelectModel } from 'drizzle-orm';
+import { eq, and, asc, gt, inArray, InferSelectModel } from 'drizzle-orm';
 import { cadenasDeMando } from '../../common/jerarquia';
 import { padresDe } from '../../common/apps-de-la-org';
 import {
+  papelEnAcademy,
   propiosDeCampeonatos,
   rolParaApp,
   rolPrincipal,
@@ -848,6 +849,20 @@ export class AuthService {
     return padresDe(ids);
   }
 
+  /** De estos clubes, los que siguen abiertos, por su nombre. */
+  private async clubesActivos(
+    ids: string[],
+  ): Promise<{ id: string; name: string }[]> {
+    if (ids.length === 0) return [];
+    return db
+      .select({ id: organizations.id, name: organizations.name })
+      .from(organizations)
+      .where(
+        and(inArray(organizations.id, ids), eq(organizations.isActive, true)),
+      )
+      .orderBy(asc(organizations.name));
+  }
+
   private async buildToken(user: User, jti: string): Promise<string> {
     const now = new Date();
 
@@ -982,7 +997,22 @@ export class AuthService {
     // el nombre coincidía, y por eso `maestro` llegaba a Campeonatos y se
     // perdía camino de Membresías, que llama `owner` a esa misma persona.
     const general = principal?.role ?? null;
-    const roleAcademy = rolParaApp('academy', principal?.roleAcademy, general);
+    // Con plan personal, la persona abre Academy en todos sus clubes.
+    const academyPersonal = personalSubs.some((s) =>
+      s.appsIncluded?.includes('academy'),
+    );
+    const academyClubs = await this.clubesActivos(
+      pertenencias
+        .filter((p) => papelEnAcademy(p))
+        .map((p) => p.orgId)
+        .filter(
+          (club) =>
+            academyPersonal ||
+            orgSubs.some(
+              (s) => s.orgId === club && s.appsIncluded.includes('academy'),
+            ),
+        ),
+    );
     // ── Campeonatos, en las DOS formas (F1 de PLAN-CAMPEONATOS) ──
     //
     // `roles_campeonatos` es la lista: todos sus papeles en todos sus clubes
@@ -1015,7 +1045,8 @@ export class AuthService {
       fullName: user.fullName,
       org_id: orgId,
       app_scopes: uniqueScopes,
-      role_academy: roleAcademy,
+      role_academy: papelEnAcademy(principal ?? undefined),
+      academy_clubs: academyClubs,
       role_campeonatos: roleCampeonatos,
       roles_campeonatos: rolesCampeonatos,
       role_membresias: roleMembresias,

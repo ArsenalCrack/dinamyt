@@ -1,25 +1,24 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { SelectorArte, SinArte, useDelArte } from '@/components/Artes';
+import { ParaQuien } from '@/components/Cinturones';
+import { useYo } from '@/components/PorteroAcademy';
+import { useI18n } from '@/lib/i18n';
 import {
-  obtenerToken,
-  getArtesAPI,
   getFigurasRefAPI,
   intentarFiguraAPI,
   getIntentoFiguraAPI,
   getIntentosFiguraAPI,
   archivoUrl,
   extraerError,
-  type Arte,
-  type FiguraRef,
   type IntentoFigura,
 } from '@/lib/api';
-import { getRolEfectivo } from '@/lib/session';
 
 /** Resultado de un intento: score, correcciones con timestamps e imágenes. */
 function Resultado({ intento }: { intento: IntentoFigura }) {
+  const { t } = useI18n();
   const r = intento.resultJson;
   if (!r) return null;
   const color = r.overallScore >= 75 ? 'var(--ok)' : r.overallScore >= 50 ? 'var(--gold)' : 'var(--danger)';
@@ -32,7 +31,7 @@ function Resultado({ intento }: { intento: IntentoFigura }) {
         <span className="badge badge-gold">{r.qualityLabel}</span>
         <span className="badge mono">pose detectada {Math.round(r.detectionRate)}%</span>
         {intento.gradeNameSnapshot && (
-          <span className="badge">rendida con cinturón {intento.gradeNameSnapshot}</span>
+          <span className="badge">{t('academy.cinturon')}: {intento.gradeNameSnapshot}</span>
         )}
       </div>
       {r.warning && <p className="msg-error" style={{ fontSize: '0.85rem' }}>{r.warning}</p>}
@@ -108,11 +107,9 @@ function Resultado({ intento }: { intento: IntentoFigura }) {
 }
 
 export default function Figuras() {
-  const router = useRouter();
-  const [rol, setRol] = useState<string | null>(null);
-  const [artes, setArtes] = useState<Arte[]>([]);
-  const [arteSel, setArteSel] = useState<Arte | null>(null);
-  const [refs, setRefs] = useState<FiguraRef[]>([]);
+  const { t } = useI18n();
+  const { rol } = useYo();
+  const { artes, arte, elegir, sinArte, datos: refs, error: sinRefs } = useDelArte(getFigurasRefAPI);
   const [misIntentos, setMisIntentos] = useState<IntentoFigura[]>([]);
   const [abierto, setAbierto] = useState<IntentoFigura | null>(null);
   const [error, setError] = useState('');
@@ -125,32 +122,10 @@ export default function Figuras() {
   const [grabandoPara, setGrabandoPara] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!obtenerToken()) {
-      router.replace('/login');
-      return;
-    }
-    void (async () => {
-      setRol(await getRolEfectivo());
-      try {
-        const a = await getArtesAPI();
-        setArtes(a);
-        setArteSel(a[0] ?? null);
-        setMisIntentos(await getIntentosFiguraAPI({ mine: true }));
-      } catch (err) {
-        setError(extraerError(err));
-      }
-    })();
-  }, [router]);
-
-  useEffect(() => {
-    if (!arteSel) return;
-    getFigurasRefAPI(arteSel.id)
-      .then(setRefs)
-      .catch((err) => {
-        setRefs([]);
-        setError(extraerError(err));
-      });
-  }, [arteSel]);
+    getIntentosFiguraAPI({ mine: true }).then(setMisIntentos, (err) =>
+      setError(extraerError(err)),
+    );
+  }, []);
 
   /** Sube el video y hace polling hasta que el análisis termine. */
   async function enviar(referenceId: string, video: File | Blob) {
@@ -158,7 +133,7 @@ export default function Figuras() {
     setSubiendo(referenceId);
     try {
       const intento = await intentarFiguraAPI(referenceId, video);
-      setMisIntentos((prev) => [{ ...intento, nombre: refs.find((r) => r.id === referenceId)?.name }, ...prev]);
+      setMisIntentos((prev) => [{ ...intento, nombre: refs?.find((r) => r.id === referenceId)?.name }, ...prev]);
       // Polling: el análisis (MediaPipe + DTW) tarda según el largo del video.
       for (let i = 0; i < 150; i++) {
         await new Promise((r) => setTimeout(r, 4000));
@@ -199,7 +174,7 @@ export default function Figuras() {
     const referenceId = grabandoPara;
     if (!rec) return;
     rec.onstop = () => {
-      (rec.stream as MediaStream).getTracks().forEach((t) => t.stop());
+      (rec.stream as MediaStream).getTracks().forEach((pista) => pista.stop());
       if (videoRef.current) videoRef.current.srcObject = null;
       setGrabandoPara(null);
       if (enviarVideo && referenceId && trozosRef.current.length) {
@@ -210,25 +185,14 @@ export default function Figuras() {
     grabadorRef.current = null;
   }
 
-  const nombreGrado = (gradeId: string) =>
-    arteSel?.grados.find((g) => g.id === gradeId)?.name ?? '';
+  const fallo = error || sinRefs;
 
   return (
     <main style={{ maxWidth: 900, margin: '0 auto', padding: '1.5rem 1rem 3rem' }}>
       <p className="eyebrow" style={{ marginBottom: '0.3rem' }}>Katas con inteligencia artificial</p>
       <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
         <h1 className="display" style={{ fontSize: '1.7rem' }}>Figuras</h1>
-        {artes.length > 1 && (
-          <select
-            value={arteSel?.id ?? ''}
-            onChange={(e) => setArteSel(artes.find((a) => a.id === e.target.value) ?? null)}
-            style={{ maxWidth: 240 }}
-          >
-            {artes.map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
-        )}
+        <SelectorArte {...{ artes, arte, elegir }} />
       </div>
       <p className="muted" style={{ fontSize: '0.88rem', marginBottom: '1.25rem' }}>
         Grábate ejecutando la figura de tu grado: el sistema compara tu pose con la
@@ -241,7 +205,8 @@ export default function Figuras() {
           </>
         )}
       </p>
-      {error && <p className="msg-error" style={{ marginBottom: '1rem' }}>{error}</p>}
+      {fallo && <p className="msg-error" style={{ marginBottom: '1rem' }}>{fallo}</p>}
+      {sinArte && <SinArte />}
 
       {/* Cámara activa */}
       <video
@@ -269,10 +234,10 @@ export default function Figuras() {
 
       {/* Catálogo de figuras (grados accesibles del estudiante) */}
       <div style={{ display: 'grid', gap: '0.75rem', marginBottom: '1.5rem' }}>
-        {refs.map((f) => (
+        {refs?.map((f) => (
           <div key={f.id} className="card" style={{ padding: '1rem 1.2rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-              <span className="badge badge-gold">{nombreGrado(f.gradeId)}</span>
+              {arte && <ParaQuien arte={arte} de={f} />}
               <span style={{ fontWeight: 600 }}>{f.name}</span>
               {rol === 'student' && (
                 <span style={{ marginLeft: 'auto', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -317,7 +282,8 @@ export default function Figuras() {
             )}
           </div>
         ))}
-        {refs.length === 0 && !error && (
+        {!refs && !fallo && !sinArte && <p className="muted">{t('comun.cargando')}</p>}
+        {refs?.length === 0 && (
           <p className="muted">
             Aún no hay figuras de referencia para tus grados. Tu maestro puede subirlas
             desde su panel.

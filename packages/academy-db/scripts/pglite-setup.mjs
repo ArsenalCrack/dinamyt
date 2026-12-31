@@ -1,5 +1,6 @@
-// Setup de la BD local embebida (PGlite) de ACADEMY: aplica migraciones y siembra
-// Hapkido con sus 11 cinturones. Idempotente. Uso: `pnpm db:local:setup`.
+// Setup de la BD local embebida (PGlite) de ACADEMY: aplica las migraciones.
+// Las artes, los cinturones y la gente llegan del portal al entrar alguien.
+// Idempotente. Uso: `pnpm db:local:setup`.
 import 'dotenv/config';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
@@ -18,7 +19,7 @@ const db = drizzle(pg);
 //
 // Sin él, el migrador escribe el diario en un esquema llamado `drizzle` —su
 // valor por defecto—, mientras que `drizzle.config.ts` lo declara DENTRO de
-// `academy`. Los dos caminos quedan así mirando diarios distintos: esta siembra
+// `academy`. Los dos caminos quedan así mirando diarios distintos: este guion
 // aplica y anota en `drizzle`, y el día que alguien corre `pnpm db:migrar` (o
 // `drizzle-kit`) este mira en `academy`, no encuentra nada, da la base por
 // vacía y reintenta la 0000 contra tablas que ya existen. El error que sale
@@ -32,11 +33,6 @@ await migrate(db, {
   migrationsSchema: 'academy',
 });
 console.log('[academy] migraciones aplicadas en', dir);
-
-// Siembra (usa el build de dist para compartir la misma lógica idempotente).
-const { seedAcademy } = await import('../dist/seed.js');
-await seedAcademy(db);
-console.log('[academy] seed de Hapkido aplicado.');
 
 await pg.close();
 console.log('[academy] setup completado.');
