@@ -116,6 +116,7 @@ def _cargar_estados():
                 "secuencia": guardado.get("secuencia", 0),
                 "crono_thread": None,
                 "crono_activo": False,
+                "crono_turno": 0,
                 "sesion_id": guardado.get("sesion_id"),
                 "jueces_meta": guardado.get("jueces_meta", {}),
                 "roles_activos": {},
@@ -165,7 +166,7 @@ ACCIONES_SIN_ACTIVACION = {
     "resolver_registro_local",
 }
 
-ACCIONES_DURANTE_GANADOR_PENDIENTE = {"cerrar_ganador", "cerrar_alerta12"}
+ACCIONES_DURANTE_GANADOR_PENDIENTE = {"cerrar_ganador", "cerrar_derrota", "cerrar_alerta12"}
 
 # Acciones que SÍ requieren los nombres de ambos competidores: puntuar, iniciar
 # el cronómetro y decidir el resultado. La configuración (jueces, ronda,
@@ -192,45 +193,6 @@ ACCIONES_FIGURAS_SIN_NOMBRE_CATEGORIA = {
     "cambiar_descripcion",
     # Activar un grupo de la cola fija un nombre de categoría válido por sí mismo.
     "activar_grupo_figuras",
-}
-
-ACCIONES_SOLO_ARBITRO = {
-    "activar_tatami",
-    "desactivar_tatami",
-    "cambiar_categoria",
-    "cambiar_nombre_categoria",
-    "nuevo_combate",
-    "reset",
-    "reset_figuras",
-    "crono_start",
-    "crono_pause",
-    "crono_reset",
-    "ronda",
-    "set_num_jueces",
-    "especial",
-    "deshacer_arbitro",
-    "kyonggo",
-    "gamjeum",
-    "aprobar_oro",
-    "rechazar_oro",
-    "declarar_ganador",
-    "descalificar",
-    "cerrar_ganador",
-    "cerrar_alerta12",
-    "agregar_competidor",
-    "eliminar_competidor",
-    "activar_competidor",
-    "cerrar_puntuacion",
-    "reevaluar_empate",
-    "finalizar",
-    "cambiar_descripcion",
-    "activar_combate_llave",
-    "soltar_combate_llave",
-    "activar_grupo_figuras",
-    "soltar_grupo_figuras",
-    "mostrar_arbol",
-    "resolver_registro_local",
-    "anular_entrada",
 }
 
 CATEGORIA_NOMBRE_MAX = 40
@@ -279,6 +241,12 @@ JUEZ_DEL_EVENTO = {
     "puntuar": "juez_id",
     "confirmar_puntuacion": "juez_id",
 }
+
+# Lo que puede tocar un juez de esquina: puntuar lo suyo y mandar lo que apuntó
+# sin conexión. Todo lo demás es del Juez Central. Se escribe lo permitido y no
+# lo prohibido: con la lista al revés, lo que nadie apuntó se quedaba abierto, y
+# así se colaban los segundos del reloj y los nombres de los competidores.
+ACCIONES_DE_ESQUINA = {*JUEZ_DEL_EVENTO, "proponer_registro_local"}
 
 SEDE_CEDIDA = (
     "Este campeonato se está operando en el PC del evento: aquí no se puntúa."
@@ -406,6 +374,7 @@ def _get_tatami_state(tatami_id):
             "secuencia": 0,
             "crono_thread": None,
             "crono_activo": False,
+            "crono_turno": 0,
             "sesion_id": None,
             "jueces_meta": {},
             "roles_activos": {},
@@ -823,7 +792,7 @@ class CombateNamespace(Namespace):
 
             accion = ev.get("accion")
 
-            if accion in ACCIONES_SOLO_ARBITRO and rol != "arbitro":
+            if rol != "arbitro" and accion not in ACCIONES_DE_ESQUINA:
                 if ev_id:
                     emit("ack", {"evId": ev_id})
                 emit("accion_rechazada", {
@@ -1079,8 +1048,8 @@ class CombateNamespace(Namespace):
                 self._detener_crono(tatami_id)
 
             def derrota_cb(perdedor, razon):
-                # Descalificación automática: modal de derrota en todos los
-                # dispositivos del tatami (el ganador sale por ganador_cb).
+                # El aviso que ven los dispositivos sale del estado
+                # (derrotaData), no de este mensaje.
                 socketio.emit(
                     "derrota",
                     {"perdedor": perdedor, "razon": razon},
@@ -1279,9 +1248,10 @@ class CombateNamespace(Namespace):
         tatami_id = request.args.get("tatami_id")
         if not tatami_id:
             return
-        # Las alertas a pantalla completa solo las lanza quien arbitra: desde la
-        # pantalla pública cualquiera podría llenar el tatami de «¡GANADOR!».
-        if request.args.get("rol", "pantalla") == "pantalla" and not _sin_identidad_permitido():
+        # Las alertas a pantalla completa solo las lanza el Juez Central: desde
+        # la pantalla pública, o desde una esquina, cualquiera podría llenar el
+        # tatami de «¡GANADOR!».
+        if request.args.get("rol", "pantalla") != "arbitro" and not _sin_identidad_permitido():
             return
         with _lock:
             ts = _get_tatami_state(tatami_id)
@@ -1786,19 +1756,27 @@ class CombateNamespace(Namespace):
         if ts["crono_activo"]:
             return
         ts["crono_activo"] = True
+        # Cada arranque lleva su turno. Si se pausa y se reanuda antes de que
+        # pase un segundo, el reloj anterior todavía duerme: al despertar ve que
+        # ya lo relevaron y se va. Sin esto descontaban los dos a la vez.
+        ts["crono_turno"] += 1
+        turno = ts["crono_turno"]
         room = _room_name(tatami_id)
 
+        def le_toca():
+            return ts["crono_activo"] and ts["crono_turno"] == turno
+
         def tick():
-            while ts["crono_activo"]:
+            while le_toca():
                 socketio.sleep(1)
-                if not ts["crono_activo"]:
-                    break
                 estado_full = None
                 crono_ligero = None
                 # El snapshot se construye DENTRO del lock: copiar el estado
                 # mientras otro hilo lo muta puede reventar este hilo (y el
                 # cronómetro moriría en silencio para todos los dispositivos).
                 with _lock:
+                    if not le_toca():
+                        break
                     estado = ts["estado"]
                     if not estado.get("activo"):
                         ts["crono_activo"] = False

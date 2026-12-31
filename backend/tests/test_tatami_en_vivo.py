@@ -95,19 +95,24 @@ class Tatami:
         rechazos = self.visto(quien, "accion_rechazada")[antes[1]:]
         return rechazos[0]["message"] if rechazos else None
 
-    def segundos(self, n):
-        """Deja correr `n` segundos el reloj del servidor."""
+    def segundos(self, n, reloj=-1, entretanto=lambda: None):
+        """Deja correr `n` segundos el reloj del servidor.
+
+        `entretanto` es lo que alguien toca mientras el reloj duerme el primero.
+        """
         quedan = [n]
 
         def dormir(s):
             assert s == 1
             if not quedan[0]:
                 raise _SeAcabaElRato
+            if quedan[0] == n:
+                entretanto()
             quedan[0] -= 1
 
         self.mp.setattr(socketio, "sleep", dormir)
         try:
-            self.relojes[-1]()
+            self.relojes[reloj]()
         except _SeAcabaElRato:
             pass
 
@@ -359,10 +364,11 @@ SOLO_EL_JUEZ_CENTRAL = """
     cambiar_descripcion nuevo_combate reset reset_figuras crono_start crono_pause
     crono_reset ronda set_num_jueces especial deshacer_arbitro kyonggo gamjeum
     aprobar_oro rechazar_oro declarar_ganador descalificar cerrar_ganador
-    cerrar_alerta12 anular_entrada agregar_competidor eliminar_competidor
+    cerrar_derrota cerrar_alerta12 anular_entrada agregar_competidor eliminar_competidor
     activar_competidor cerrar_puntuacion reevaluar_empate finalizar mostrar_arbol
     activar_combate_llave soltar_combate_llave activar_grupo_figuras
-    soltar_grupo_figuras resolver_registro_local
+    soltar_grupo_figuras resolver_registro_local nombres set_nombre_juez crono_seg
+    una_que_se_invente_manana
 """.split()
 
 # Con qué datos se toca cada botón del marcador, y quién lo toca.
@@ -398,8 +404,12 @@ def _no_cambian_nada(t, acciones, motivo):
 def test_un_juez_de_esquina_no_hace_lo_del_juez_central(t):
     t.combate()
     antes = copy.deepcopy(t.e)
+    datos = {
+        "color": "hong", "numJueces": 3, "nombreHong": "X", "nombreChung": "Z",
+        "juez": "j2", "nombre": "Otro", "segundos": 5, "activo": True,
+    }
     for accion in SOLO_EL_JUEZ_CENTRAL:
-        assert t.toca("j1", accion, color="hong", numJueces=3) == "Esta acción requiere Juez Central."
+        assert t.toca("j1", accion, **datos) == "Esta acción requiere Juez Central.", accion
     assert t.e == antes and t.ts["tatami_activo"] is True
 
 
@@ -544,6 +554,17 @@ def test_la_descalificacion_la_ven_todos(t):
             "motivo": "Descalificación del oponente — 3 GamJeum",
         }]
     assert t.ts["crono_activo"] is False
+    # El aviso va en el marcador: lo ve también quien llega tarde, y se quita en
+    # todas partes cuando la mesa lo cierra. El del ganador sigue.
+    t.conectar("tarde", "pantalla")
+    for quien in ("j1", "publico", "tarde"):
+        assert t.visto(quien, "estado")[-1]["datos"]["derrotaData"] == {
+            "perdedor": "Ana", "razon": "3 GamJeum",
+        }
+    t.toca("jc", "cerrar_derrota")
+    for quien in ("j1", "publico", "tarde"):
+        ve = t.visto(quien, "estado")[-1]["datos"]
+        assert ve["derrotaData"] is None and ve["ganadorPendienteNombre"] == "Luis"
 
 
 def test_el_punto_de_oro(t):
@@ -569,8 +590,10 @@ def test_los_avisos_sueltos_los_manda_quien_arbitra(t):
     assert t.visto("publico", "falta-flash") == [], "con el tatami apagado no sale nada"
     t.toca("jc", "activar_tatami")
     t.manda("publico", "broadcast", falta)
+    t.manda("j1", "broadcast", {"tipo": "ganador-flash", "nombre": "Ana", "color": "hong"})
     t.manda("jc", "broadcast", {"tipo": "otra-cosa"})
-    assert t.visto("j1", "falta-flash") == t.visto("j1", "otra-cosa") == []
+    assert t.visto("j2", "falta-flash") == t.visto("j2", "otra-cosa") == []
+    assert t.visto("j2", "ganador-flash") == [], "un juez de esquina no anuncia ganadores"
     t.manda("jc", "broadcast", falta)
     t.manda("jc", "broadcast", {"tipo": "falta-flash", "data": {"color": "chung"}})
     t.manda("jc", "broadcast", {"tipo": "derrota", "data": {"perdedor": "Ana"}})
@@ -604,6 +627,38 @@ def test_el_reloj_corre_hasta_el_final(t):
     t.toca("jc", "crono_start")
     t.segundos(1)
     assert t.e["activo"] is False and t.ts["crono_activo"] is False
+
+
+def test_pausar_y_reanudar_enseguida_no_pone_dos_relojes(t):
+    t.combate(segundos=10)
+    t.toca("jc", "crono_start")
+
+    def pausar_y_reanudar():
+        t.toca("jc", "crono_pause")
+        t.toca("jc", "crono_start")
+
+    # El primer reloj aún dormía su segundo: al despertar ya lo relevaron.
+    t.segundos(3, reloj=0, entretanto=pausar_y_reanudar)
+    assert t.e["segundos"] == 10, "el relevado no descuenta"
+    assert t.e["activo"] is True and t.ts["crono_activo"] is True, "ni para al que lo relevó"
+    t.segundos(4, reloj=1)
+    assert t.e["segundos"] == 6
+
+
+def test_el_reloj_relevado_no_para_al_nuevo(t):
+    t.combate(segundos=10)
+    t.toca("jc", "crono_start")
+
+    def reiniciar_y_empezar():
+        t.toca("jc", "crono_reset", segundosMax=30)
+        t.toca("jc", "crono_start")
+        t.e["activo"] = False  # justo lo que hacía al viejo apagar el reloj
+
+    t.segundos(1, reloj=0, entretanto=reiniciar_y_empezar)
+    assert t.ts["crono_activo"] is True
+    t.e["activo"] = True
+    t.segundos(2, reloj=1)
+    assert t.e["segundos"] == 28
 
 
 @pytest.mark.parametrize("accion, datos", [
