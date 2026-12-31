@@ -1991,12 +1991,33 @@ Uno que Academy no conoce se pasa por alto.
   la nueva pasa solo. El resto no se borra: deja de verse, y espera en «Por ubicar»,
   en el panel del maestro, a que él diga para cuál es. Un anuncio no espera ahí: se
   elimina y se publica otro.
-- **Al cambiar el certificado de un ascenso se borra el archivo de antes.** Si se
-  quedara, lo seguiría abriendo quien tuviera su dirección.
 - **Con el portal caído** se sigue con la última copia, sin poder ascender. De un club
   que nunca se ha copiado no hay nada que enseñar: contesta 503.
 - **El super administrador** abre cualquier club que ya tenga copia; la primera la
   hace alguien del club al entrar.
+
+### Los archivos, solo con sesión
+
+Los videos y las láminas del programa, las tareas, los certificados y las figuras se
+piden en `/files/*` (`routes/archivos.ts`), y cada uno lo abre quien ve aquello de lo
+que es: lo publicado, quien ya llegó a ese cinturón o enseña esa arte; lo de un alumno,
+él, quien le enseña esa arte y quien administra su club.
+
+- **Se abren con una cookie** (`lib/llaves.ts`), porque ni una imagen, ni un video, ni
+  un enlace abierto en otra pestaña pueden mandar el pase. La pone la API al entrar,
+  una por sesión, y la guarda en su memoria: si se reinicia, la repone la siguiente
+  pantalla. Al salir deja de abrir en el acto; si la sesión se cierra desde otro sitio,
+  en un minuto.
+- **El que ninguna fila nombra no se abre**, ni a quien lo subió. Y un archivo entra
+  solo por su subida: una ruta del almacén escrita a mano en una unidad o en una
+  entrega se rechaza, porque abriría lo de otro.
+- **Eliminar una unidad o una figura borra su archivo**, y cambiar el certificado de un
+  ascenso, el de antes.
+- **`Cache-Control: private` va en todas las respuestas**, también en los «no»:
+  Cloudflare guarda por su cuenta lo que acaba en `.png`, `.pdf` o `.mp4`. Por lo
+  mismo, el service worker de la web no toca `/api/`.
+- **Un PDF va sin `Content-Security-Policy`**: con `sandbox`, Safari lo deja en blanco
+  (se arregló en la 18.4).
 
 ### El botón del portal
 
@@ -2706,7 +2727,7 @@ tal cual y el carnet la carga directa.
 Las dos mitades ya estaban escritas en el monorepo, en dos aplicaciones
 distintas, y lo que se hizo fue juntarlas:
 
-· **De Academy** (`academy-api/src/lib/uploads.ts` y su `app.ts`): la allowlist
+· **De Academy** (`academy-api/src/lib/uploads.ts` y `routes/archivos.ts`): la allowlist
   de formatos, la verificación de FIRMA —los primeros bytes tienen que ser del
   formato que el archivo dice— y servir el resultado como dato inerte
   (`nosniff` + una CSP que no deja ejecutar nada). **SVG queda fuera a

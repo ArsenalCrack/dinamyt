@@ -488,21 +488,18 @@ despliegue.
 
 ### A · Lo que falta en el código, en este orden
 
-1. **Los archivos, solo con sesión** (mediano). `/files/*` se los da a quien tenga
-   la dirección: la tarea de una alumna, su certificado, un video del programa. Los
-   de una unidad o una figura siguen ahí aunque el maestro la elimine. Y que
-   `public/sw.js` deje de guardar en el navegador cualquier `.png` del dominio, porque
-   esas tareas lo son.
-2. **La privacidad** (pequeño): todo el 0.3.
-3. **Fallos pequeños:**
+1. **La privacidad** (pequeño): todo el 0.3.
+2. **Fallos pequeños:**
    - en el celular, las tablas del maestro se deslizan de lado y «Ascender» queda
      fuera de la vista;
    - el aviso de una evaluación dice «Cuestionario nueva» (`routes/evaluations.ts`);
    - «Mis notas» deja un «·» suelto cuando no hubo evidencias (`notas/page.tsx`);
    - «Figuras» habla de «Katas» y de «MediaPipe + DTW» (`figuras/page.tsx`);
    - editar una evaluación no comprueba los intentos ni el peso
-     (`PATCH /evaluations/:id`).
-4. **Los videos y los respaldos** (pequeño). La app promete 300 MB por video y
+     (`PATCH /evaluations/:id`);
+   - al editar una unidad se puede elegir otro tipo, y no se guarda
+     (`PATCH /contents/:id`).
+3. **Los videos y los respaldos** (pequeño). La app promete 300 MB por video y
    Cloudflare corta cada envío a los 100 (planes Free y Pro). Y el respaldo empaqueta
    `/srv/uploads` entero y guarda 14 días: por cada GB de videos, 14 más en copias.
 
@@ -530,8 +527,9 @@ registro `A academy` en Cloudflare, en naranja. Y:
   alguien quedó con un `role_academy` escrito a mano, manda sobre su papel en el
   club.
 
-Sin probar todavía: grabar con la cámara y un iPhone. Los dos piden la dirección de
-verdad, con `https`.
+Sin probar todavía: grabar con la cámara, y un iPhone. Los dos piden la dirección de
+verdad, con `https`. En el iPhone, abrir también un video y un PDF, desde Safari y con
+Academy puesta en la pantalla de inicio: se abren con una cookie (`OPERAR.md` §4.14).
 
 ### C · Configurarla
 

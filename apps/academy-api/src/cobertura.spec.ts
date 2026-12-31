@@ -1,6 +1,6 @@
 import { attempts } from '@dinamyt/academy-db';
 import { describe, expect, it, vi } from 'vitest';
-import { enMarcha, formulario } from './pruebas/academia';
+import { enDisco, enMarcha, formulario } from './pruebas/academia';
 
 // Lo que las otras pruebas no tocan: banco de preguntas, libreta de notas,
 // reportes, certificado de avance y la resiliencia de entregas (gracia,
@@ -127,7 +127,7 @@ describe('academy-api — banco, notas, reportes y entregas', () => {
       return res.json().certificateUrl as string;
     };
     const seAbre = async (archivo: string) =>
-      (await app.inject({ method: 'GET', url: `/files/${archivo}` })).statusCode;
+      (await todo.abrir(archivo, gente.alumno)).statusCode;
 
     const primero = await subir('certificado.pdf', '%PDF-1.7 el primero');
     expect(await seAbre(primero)).toBe(200);
@@ -138,6 +138,7 @@ describe('academy-api — banco, notas, reportes y entregas', () => {
     const segundo = await subir('corregido.pdf', '%PDF-1.7 el corregido');
     expect((await como(gente.alumno).get(`/avances/${id}`)).datos.certificateUrl).toBe(segundo);
     expect([await seAbre(primero), await seAbre(segundo)]).toEqual([404, 200]);
+    expect([enDisco(primero), enDisco(segundo)]).toEqual([false, true]);
   });
 
   it('certificado de avance: lo ven su dueño y su maestro; un compañero no', async () => {

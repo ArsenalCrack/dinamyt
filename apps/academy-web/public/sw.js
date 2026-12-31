@@ -2,10 +2,12 @@
  * Estrategia liviana y segura para una app con datos vivos:
  *  - Precachea el "cascarón" (logo, manifest) al instalar.
  *  - Estáticos (imágenes/fuentes/JS del build): cache-first.
- *  - Navegación y API: SIEMPRE red (nada de notas viejas); si no hay red,
- *    responde el último tablero visitado o una página de aviso.
+ *  - Navegación: SIEMPRE red (nada de notas viejas); si no hay red, responde el
+ *    último tablero visitado o una página de aviso.
+ *  - La API no pasa por aquí: sus archivos son las tareas y los certificados de
+ *    la gente, y no se quedan guardados en el equipo.
  */
-const CACHE = 'academy-v1';
+const CACHE = 'academy-v2';
 const SHELL = ['/', '/logo.png', '/manifest.json'];
 
 self.addEventListener('install', (e) => {
@@ -25,6 +27,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) return;
 
   // Estáticos del build y assets: cache-first (rápido e instalable).
   if (url.pathname.startsWith('/_next/static/') || /\.(png|ico|woff2?)$/.test(url.pathname)) {

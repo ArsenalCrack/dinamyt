@@ -1,13 +1,13 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { CABECERA_CLUB, type AcademyRole, type JwtPayload } from '@dinamyt/shared';
 import { clubMembers, clubs, type Db } from '@dinamyt/academy-db';
 import { registrarIngreso } from '../lib/activity';
 import { esUuid } from '../lib/enrollments';
 import { PortalNoResponde } from '../lib/portal';
 import { Rechazo } from '../lib/rechazo';
-import { sincronizarUsuarioLocal, type EnAcademy } from '../lib/users';
+import { sincronizarUsuarioLocal, type EnAcademy, type Quien } from '../lib/users';
 
 /**
  * Verificador por defecto: descarga y cachea el JWKS del ecosystem y valida la
@@ -23,6 +23,16 @@ export function createRemoteVerifier(jwksUrl: string) {
 
 /** Lo que un club le abre a quien pregunta. */
 type Abierto = Pick<EnAcademy, 'club' | 'rol' | 'puedeAscender'>;
+
+/** Un pase que vale y cuyo plan trae Academy. El super admin pasa siempre. */
+async function comprobar(server: FastifyInstance, token: string): Promise<JwtPayload> {
+  const pase = await server.verifyToken(token).catch(() => {
+    throw new Rechazo(401, 'Tu sesión venció. Vuelve a entrar.');
+  });
+  if (!pase.is_super_admin && !pase.app_scopes?.includes('academy'))
+    throw new Rechazo(403, 'Tu plan no incluye DINAMYT Academy.', { code: 'SIN_PLAN' });
+  return pase;
+}
 
 /**
  * Los clubes que esta petición puede intentar abrir, por orden. El que pide la
@@ -126,19 +136,16 @@ async function elPrimeroQueAbra(
  * 1. Exige un token válido con el scope `academy`. El super admin pasa siempre.
  * 2. Abre el club que pide la web o, sin pedir ninguno, el primero que se le abra.
  * 3. Si se pasan `roles`, exige uno de ellos.
- * En éxito inyecta `req.user` (payload) y `req.academy` (quién y desde dónde).
+ * En éxito inyecta `req.user` (payload) y `req.academy` (quién y desde dónde), y
+ * le da la llave de los archivos.
  */
 export function requireAcademy(roles?: AcademyRole[]) {
-  return async function (req: FastifyRequest) {
+  return async function (req: FastifyRequest, reply: FastifyReply) {
     const { server, headers } = req;
     if (!headers.authorization?.startsWith('Bearer '))
       throw new Rechazo(401, 'Token de autenticación requerido.');
     const token = headers.authorization.slice(7);
-    const pase = await server.verifyToken(token).catch(() => {
-      throw new Rechazo(401, 'Token inválido o expirado.');
-    });
-    if (!pase.is_super_admin && !pase.app_scopes?.includes('academy'))
-      throw new Rechazo(403, 'Tu plan no incluye DINAMYT Academy.', { code: 'SIN_PLAN' });
+    const pase = await comprobar(server, token);
 
     const candidatos = await porAbrir(server.db, pase, headers[CABECERA_CLUB]);
     const abierto = await elPrimeroQueAbra(server, candidatos, pase, token);
@@ -151,5 +158,24 @@ export function requireAcademy(roles?: AcademyRole[]) {
 
     req.user = pase;
     req.academy = { ...abierto, sub: pase.sub, usuario, token };
+    server.llaves.dar(req, reply, pase, token);
   };
+}
+
+/** Quién pide un archivo: el pase que guarda su llave (`lib/llaves.ts`). */
+export async function porSuLlave(req: FastifyRequest) {
+  const token = req.server.llaves.pase(req);
+  if (!token) throw new Rechazo(401, 'Entra en Academy para abrir ese archivo.');
+  return { token, pase: await comprobar(req.server, token) };
+}
+
+/** Le abre el club de un archivo, que no es siempre el que tiene abierto. */
+export async function abrirClub(
+  server: FastifyInstance,
+  clubId: string,
+  { pase, token }: { pase: JwtPayload; token: string },
+): Promise<Quien> {
+  if (!pase.is_super_admin && !pase.academy_clubs?.some((c) => c.id === clubId))
+    throw new Rechazo(403, 'Ese archivo es de un club en el que no estás.');
+  return { ...(await abrir(server, clubId, pase, token)), sub: pase.sub };
 }

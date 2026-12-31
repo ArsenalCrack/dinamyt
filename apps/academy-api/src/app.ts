@@ -1,8 +1,6 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
-import fastifyStatic from '@fastify/static';
-import { mkdirSync } from 'node:fs';
 import type { JwtPayload } from '@dinamyt/shared';
 import { db as defaultDb, type Db } from '@dinamyt/academy-db';
 import { config } from './config';
@@ -10,6 +8,7 @@ import { createRemoteVerifier } from './plugins/auth';
 import { createHttpFigurasClient, type FigurasClient } from './lib/figuras-client';
 import { createHttpPortal, type Portal } from './lib/portal';
 import { crearClubes } from './lib/clubes';
+import { crearLlaves } from './lib/llaves';
 import { Rechazo } from './lib/rechazo';
 import { healthRoutes } from './routes/health';
 import { martialArtsRoutes } from './routes/martial-arts';
@@ -23,6 +22,7 @@ import { dashboardRoutes } from './routes/dashboard';
 import { figurasRoutes } from './routes/figuras';
 import { historialRoutes } from './routes/historial';
 import { uploadsRoutes } from './routes/uploads';
+import { archivosRoutes } from './routes/archivos';
 import { bancoRoutes } from './routes/banco';
 import { syncRoutes } from './routes/sync';
 
@@ -50,6 +50,7 @@ export function buildApp(deps: BuildAppDeps = {}): FastifyInstance {
   app.decorate('db', deps.db ?? defaultDb);
   app.decorate('portal', deps.portal ?? createHttpPortal(config.ecosystemApiUrl));
   app.decorate('clubes', crearClubes(app.db, app.portal));
+  app.decorate('llaves', crearLlaves());
   app.decorate(
     'figurasClient',
     deps.figurasClient ?? createHttpFigurasClient(config.figurasServiceUrl),
@@ -68,22 +69,11 @@ export function buildApp(deps: BuildAppDeps = {}): FastifyInstance {
       .send({ error: 'Algo falló en Academy. Inténtalo de nuevo en un momento.' });
   });
 
-  void app.register(cors, { origin: config.corsOrigins });
+  // `credentials`: en local, web y API van en puertos distintos, y sin esto el
+  // navegador no guarda la llave de los archivos.
+  void app.register(cors, { origin: config.corsOrigins, credentials: true });
   // Videos de figuras: hasta 300 MB por archivo.
   void app.register(multipart, { limits: { fileSize: 300 * 1024 * 1024 } });
-  // Archivos generados y subidos (videos, reportes, evidencias). Se sirven
-  // como datos inertes: nosniff + CSP nula → aunque algo malicioso burlara la
-  // validación de subida, el navegador jamás lo ejecutaría desde aquí.
-  mkdirSync(config.uploadsDir, { recursive: true });
-  void app.register(fastifyStatic, {
-    root: config.uploadsDir,
-    prefix: '/files/',
-    setHeaders: (res) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    },
-  });
 
   void app.register(healthRoutes);
   void app.register(martialArtsRoutes);
@@ -97,6 +87,7 @@ export function buildApp(deps: BuildAppDeps = {}): FastifyInstance {
   void app.register(figurasRoutes);
   void app.register(historialRoutes);
   void app.register(uploadsRoutes);
+  void app.register(archivosRoutes);
   void app.register(bancoRoutes);
   void app.register(syncRoutes);
 

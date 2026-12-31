@@ -7,7 +7,7 @@
  *   4. Verificación de FIRMA (magic bytes): el contenido debe ser lo que la
  *      extensión dice; si no, el archivo se borra y se rechaza.
  *   5. Al servirse (/files) van con X-Content-Type-Options: nosniff y una CSP
- *      que impide ejecutar cualquier cosa (ver app.ts).
+ *      que impide ejecutar cualquier cosa (ver routes/archivos.ts).
  */
 import { createWriteStream } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';

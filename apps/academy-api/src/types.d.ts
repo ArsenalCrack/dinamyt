@@ -3,6 +3,7 @@ import type { JwtPayload } from '@dinamyt/shared';
 import type { Db } from '@dinamyt/academy-db';
 import type { EnAcademy } from './lib/users';
 import type { Clubes } from './lib/clubes';
+import type { Llaves } from './lib/llaves';
 import type { Portal } from './lib/portal';
 import type { FigurasClient } from './lib/figuras-client';
 
@@ -16,6 +17,8 @@ declare module 'fastify' {
     portal: Portal;
     /** La copia local de los clubes, al día con el portal. */
     clubes: Clubes;
+    /** Las llaves con las que se piden los archivos. */
+    llaves: Llaves;
     /** Cliente del microservicio de figuras (inyectable para tests). */
     figurasClient: FigurasClient;
   }

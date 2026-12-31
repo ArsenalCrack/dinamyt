@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { createTestDb } from '@dinamyt/academy-db/testing';
 import type { Db } from '@dinamyt/academy-db';
 import {
@@ -9,6 +11,7 @@ import {
   type PersonaParaAcademy,
 } from '@dinamyt/shared';
 import { buildApp, type BuildAppDeps } from '../app';
+import { config } from '../config';
 import { PortalDijoQueNo, PortalNoResponde, type Portal } from '../lib/portal';
 
 // Academy entera contra un portal de mentira, para las pruebas. El portal
@@ -237,8 +240,21 @@ export async function montar(deps: BuildAppDeps = {}) {
     };
   };
 
-  return { app, db, portal, gente, condor, sur, cabeceras, como, rutas };
+  /** Las cookies que le dejan al entrar, como las guarda el navegador. */
+  const alEntrar = async (...quien: Parameters<typeof cabeceras>) => {
+    const { cookies } = await app.inject({ url: '/me', headers: cabeceras(...quien) });
+    return Object.fromEntries(cookies.map(({ name, value }) => [name, value]));
+  };
+
+  /** Pide un archivo como lo hace una `<img>`: con cookies y sin cabeceras. */
+  const abrir = async (archivo: string, ...quien: Parameters<typeof cabeceras>) =>
+    app.inject({ url: `/files/${archivo}`, cookies: await alEntrar(...quien) });
+
+  return { app, db, portal, gente, condor, sur, cabeceras, como, alEntrar, abrir, rutas };
 }
+
+/** ¿Sigue ese archivo en el almacén? */
+export const enDisco = (archivo: string) => existsSync(join(config.uploadsDir, archivo));
 
 /** Un formulario con un archivo, tal como lo manda el navegador. */
 export function formulario(

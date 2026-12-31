@@ -15,6 +15,7 @@ import { Rechazo } from '../lib/rechazo';
 import { notificar, estudiantesDe } from '../lib/notify';
 import { registrarActividad } from '../lib/activity';
 import { guardarArchivoSeguro, borrarArchivoSubido, type ClaseArchivo } from '../lib/uploads';
+import { esEnlace } from '../lib/rutas';
 
 const TIPOS = ['documento', 'video', 'imagen', 'texto'] as const;
 type TipoContenido = (typeof TIPOS)[number];
@@ -29,6 +30,22 @@ interface ContenidoBody {
   url?: string | null;
   body?: string | null;
   orderIndex?: number;
+}
+
+/**
+ * El enlace de una unidad. Un archivo entra solo por `/contents/upload`: con su
+ * ruta escrita aquí, un club podría abrir el de otro.
+ */
+function enlace(url: string | null | undefined): string {
+  const limpio = url?.trim() ?? '';
+  if (!esEnlace(limpio))
+    throw new Rechazo(422, 'Documento, video e imagen necesitan un enlace (https://…).');
+  return limpio;
+}
+
+/** Borra el archivo de una unidad que ya no lo usa. Un enlace no es nuestro. */
+async function borrarSuArchivo({ url }: { url: string | null }) {
+  if (url && !esEnlace(url)) await borrarArchivoSubido(url);
 }
 
 /** Guarda la unidad y se la anuncia a los alumnos para los que es. */
@@ -118,11 +135,7 @@ export async function contentsRoutes(app: FastifyInstance) {
       if (body.type === 'texto' && !body.body?.trim()) {
         return reply.code(422).send({ error: 'El contenido de texto necesita un cuerpo.' });
       }
-      if (body.type !== 'texto' && !body.url?.trim()) {
-        return reply
-          .code(422)
-          .send({ error: 'Documento, video e imagen necesitan un enlace.' });
-      }
+      const url = body.type === 'texto' ? null : enlace(body.url);
       const db = req.server.db;
       const quien = req.academy!;
       const para = await destino(db, quien, body.martialArtId, body.gradeId);
@@ -130,7 +143,7 @@ export async function contentsRoutes(app: FastifyInstance) {
         title: body.title.trim(),
         description: body.description ?? null,
         type: body.type,
-        url: body.url ?? null,
+        url,
         body: body.body ?? null,
         orderIndex: body.orderIndex ?? 0,
       });
@@ -193,13 +206,15 @@ export async function contentsRoutes(app: FastifyInstance) {
       const quien = req.academy!;
 
       const existente = await publicadoParaEditar(db, quien, contents, id);
+      const url =
+        body.url === undefined || body.url === existente.url ? existente.url : enlace(body.url);
       const [unidad] = await db
         .update(contents)
         .set({
           ...(typeof body.title === 'string' &&
             body.title.trim() && { title: body.title.trim() }),
           ...(body.description !== undefined && { description: body.description }),
-          ...(body.url !== undefined && { url: body.url }),
+          url,
           ...(body.body !== undefined && { body: body.body }),
           ...(body.orderIndex !== undefined && { orderIndex: body.orderIndex }),
           ...(body.gradeId !== undefined && {
@@ -209,6 +224,7 @@ export async function contentsRoutes(app: FastifyInstance) {
         })
         .where(eq(contents.id, id))
         .returning();
+      if (url !== existente.url) await borrarSuArchivo(existente);
       return unidad;
     },
   );
@@ -221,11 +237,12 @@ export async function contentsRoutes(app: FastifyInstance) {
       const { id } = req.params as { id: string };
       const db = req.server.db;
       const quien = req.academy!;
-      await publicadoParaEditar(db, quien, contents, id);
+      const unidad = await publicadoParaEditar(db, quien, contents, id);
       await db
         .update(contents)
         .set({ isDeleted: true, updatedAt: new Date() })
         .where(eq(contents.id, id));
+      await borrarSuArchivo(unidad);
       return { ok: true };
     },
   );

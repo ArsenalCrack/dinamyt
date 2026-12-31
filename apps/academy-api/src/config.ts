@@ -10,7 +10,7 @@ export const config = {
     process.env.ECOSYSTEM_JWKS_URL ?? 'http://localhost:3001/auth/jwks',
   /** API del ecosystem: el club, sus artes, su gente y sus cinturones. */
   ecosystemApiUrl: process.env.ECOSYSTEM_API_URL ?? 'http://localhost:3001',
-  /** URL pública de academy-web (para enlaces). */
+  /** URL pública de academy-web: a su login vuelve quien abre un archivo sin entrar. */
   webUrl: process.env.ACADEMY_WEB_URL ?? 'http://localhost:3008',
   corsOrigins: (
     process.env.CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:3008'

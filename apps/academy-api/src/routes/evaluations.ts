@@ -19,7 +19,8 @@ import { notaBloque, notaFinal } from '../lib/scoring';
 import { formatearInstante } from '@dinamyt/shared';
 import { notificar, estudiantesDe, maestrosDe } from '../lib/notify';
 import { registrarActividad } from '../lib/activity';
-import { enlaceRevision, RUTA_DE_EVIDENCIA } from '../lib/rutas';
+import { laEntregoOtro } from '../lib/archivos';
+import { enlaceRevision, esEnlace, RUTA_DE_EVIDENCIA } from '../lib/rutas';
 
 const KINDS = ['cuestionario', 'tarea', 'actividad'] as const;
 
@@ -447,7 +448,7 @@ export async function evaluationsRoutes(app: FastifyInstance) {
           // Un enlace, o lo que devolvió `/uploads/evidencia`. Nada más: una
           // ruta escrita a mano («evidencias» a secas) la borraría entera el
           // día que se borre la cuenta de quien la entregó.
-          if (!/^https?:\/\//i.test(evidencia) && !RUTA_DE_EVIDENCIA.test(evidencia)) {
+          if (!esEnlace(evidencia) && !RUTA_DE_EVIDENCIA.test(evidencia)) {
             return reply
               .code(422)
               .send({ error: 'La evidencia tiene que ser un enlace (https://…) o un archivo subido.' });
@@ -458,6 +459,15 @@ export async function evaluationsRoutes(app: FastifyInstance) {
             evidenceUrl: evidencia,
           });
         }
+      }
+
+      const subidas = filasRespuesta.flatMap(({ evidenceUrl }) =>
+        evidenceUrl && !esEnlace(evidenceUrl) ? [evidenceUrl] : [],
+      );
+      if (subidas.length && (await laEntregoOtro(db, subidas, quien.sub))) {
+        return reply
+          .code(422)
+          .send({ error: 'Ese archivo ya lo entregó otra persona. Sube el tuyo.' });
       }
 
       const hayEvidencias = evPosibles > 0;

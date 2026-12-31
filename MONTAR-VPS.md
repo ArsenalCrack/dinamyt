@@ -1519,6 +1519,9 @@ ECOSYSTEM_SYNC_SECRET=EL_SYNC_SECRET_ACADEMY_DE_ARRIBA
 > ascensos. Por la dirección pública daría la vuelta por Cloudflare para llegar a
 > la misma máquina.
 
+> **`ACADEMY_WEB_URL`, con su `https`.** Por ella la cookie de los archivos viaja solo
+> cifrada, y a su login vuelve quien abre uno sin haber entrado (OPERAR §4.14).
+
 ```bash
 nano /srv/dinamyt/apps/academy-web/.env.production
 ```

@@ -70,7 +70,7 @@ export async function cerrarSesion(): Promise<void> {
   // desde hace un rato» era justo el que dejaba la sesión viva después de
   // salir. Ver `obtenerPaseCrudo`.
   const token = obtenerPaseCrudo();
-  olvidarToken();
+  salirDeEsteEquipo();
   if (!token) return;
   try {
     await axios.post(
@@ -81,6 +81,12 @@ export async function cerrarSesion(): Promise<void> {
   } catch {
     // Ver arriba: el reloj del ecosystem es la red de seguridad.
   }
+}
+
+/** Olvida el pase, y la llave de los archivos: va en una cookie que solo lee la API. */
+export function salirDeEsteEquipo(): void {
+  olvidarToken();
+  void api.delete('/llave').catch(() => undefined);
 }
 
 /**
@@ -108,13 +114,17 @@ export async function refrescarSesionAPI(): Promise<boolean> {
     const nuevo = (res.data as { access_token?: string }).access_token;
     if (!nuevo) return false;
     guardarToken(nuevo);
+    // La API abre los archivos con el último pase que vio: sin esto, un video a
+    // medias se cortaría al vencer el de antes.
+    void getMeAPI().catch(() => undefined);
     return true;
   } catch {
     return false;
   }
 }
 
-export const api = axios.create({ baseURL: API_URL });
+// `withCredentials`: con la cookie que da la API al entrar se piden los archivos.
+export const api = axios.create({ baseURL: API_URL, withCredentials: true });
 api.interceptors.request.use((cfg) => {
   const t = obtenerToken();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;

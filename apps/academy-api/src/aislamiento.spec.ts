@@ -18,8 +18,9 @@ import {
 // respuesta a Sur, se escapó.
 const DE_CONDOR = /SECRETO|Cóndor/;
 
-/** Estas no son de ningún club: no llevan pase, o van con el del portal. */
-const SIN_CLUB = ['GET /health', 'GET /files/*', 'POST /sync/supresion'];
+/** Estas no dicen desde qué club: van sin pase, o con el del portal. Los archivos
+ *  tienen sus pruebas en `archivos.spec.ts`. */
+const SIN_CLUB = ['GET /health', 'GET /files/*', 'DELETE /llave', 'POST /sync/supresion'];
 
 let todo: Awaited<ReturnType<typeof montar>>;
 let hapkido: { id: string; grados: { id: string }[] };

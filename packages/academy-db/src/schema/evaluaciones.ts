@@ -127,5 +127,10 @@ export const answers = aca.table(
     createdAt: timestamp('created_at').defaultNow(),
     updatedAt: timestamp('updated_at').defaultNow(),
   },
-  (t) => [uniqueIndex('uq_answer').on(t.attemptId, t.questionId)],
+  (t) => [
+    uniqueIndex('uq_answer').on(t.attemptId, t.questionId),
+    // Para saber de quién es un archivo al abrirlo. `hash`: se busca entera, no
+    // guarda las vacías y un enlace largo no la rompe.
+    index('ix_answer_evidence').using('hash', t.evidenceUrl),
+  ],
 );

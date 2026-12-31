@@ -17,18 +17,31 @@ export const carpetaResultados = (intentoId: string) => `figuras/resultados/${in
 const EXTENSION = '\\.(mp4|webm|mov|jpg|jpeg|png|webp|gif|pdf)';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
-/** Lo que devuelve `/uploads/evidencia`: `evidencias/<uuid>.<ext>`. */
-export const RUTA_DE_EVIDENCIA = new RegExp(`^evidencias/${UUID}${EXTENSION}$`, 'i');
-
 /**
- * Un archivo que el borrado puede quitar: uno que `guardarArchivoSeguro`
- * escribió en una de estas carpetas. Nada más corto —«evidencias» a secas
- * sería la carpeta de todos— ni más largo.
+ * Un archivo que `guardarArchivoSeguro` escribió en una de esas carpetas. Nada
+ * más corto —«evidencias» a secas sería la carpeta de todos— ni más largo.
  */
-export const ARCHIVO_DE_UNA_PERSONA = new RegExp(
-  `^(evidencias|certificados|figuras/intentos)/${UUID}${EXTENSION}$`,
-  'i',
-);
+const subidoA = (...carpetas: string[]) =>
+  new RegExp(`^(${carpetas.join('|')})/${UUID}${EXTENSION}$`);
+
+const DE_UNA_PERSONA = ['evidencias', 'certificados', 'figuras/intentos'];
+
+/** Lo que devuelve `/uploads/evidencia`. */
+export const RUTA_DE_EVIDENCIA = subidoA('evidencias');
+
+/** Los que puede quitar el borrado de una cuenta. */
+export const ARCHIVO_DE_UNA_PERSONA = subidoA(...DE_UNA_PERSONA);
+
+/** Los que se pueden pedir a `/files`, con su carpeta. */
+export const ARCHIVO_SUBIDO = subidoA('contenidos', 'figuras/referencias', ...DE_UNA_PERSONA);
 
 /** La carpeta de resultados de un intento, y solo esa. */
-export const CARPETA_DE_RESULTADOS = new RegExp(`^figuras/resultados/${UUID}$`, 'i');
+export const CARPETA_DE_RESULTADOS = new RegExp(`^figuras/resultados/${UUID}$`);
+
+/** Una imagen o un video de esa carpeta, con el intento del que es. */
+export const ARCHIVO_DE_RESULTADOS = new RegExp(
+  `^figuras/resultados/(${UUID})/[\\w-]+\\.(?:png|mp4)$`,
+);
+
+/** Un enlace de fuera, y no un archivo del almacén. */
+export const esEnlace = (url: string) => /^https?:\/\//i.test(url);

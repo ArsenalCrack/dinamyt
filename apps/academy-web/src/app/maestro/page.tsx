@@ -27,6 +27,7 @@ import {
   guardarEnBancoAPI,
   borrarDelBancoAPI,
   archivoUrl,
+  esArchivoLocal,
   extraerError,
   type Arte,
   type Contenido,
@@ -99,6 +100,7 @@ function TabContenidos({ arte }: { arte: Arte }) {
   const [origen, setOrigen] = useState<'url' | 'archivo'>('url');
   const [archivo, setArchivo] = useState<File | null>(null);
   const [subiendo, setSubiendo] = useState(false);
+  const tieneArchivo = esArchivoLocal(lista.find((u) => u.id === editando)?.url);
 
   const ACCEPT: Record<string, string> = {
     video: 'video/mp4,video/webm,video/quicktime',
@@ -294,6 +296,10 @@ function TabContenidos({ arte }: { arte: Arte }) {
                   Cada archivo se valida por seguridad (tipo real y tamaño) antes de publicarse.
                 </p>
               </>
+            ) : tieneArchivo ? (
+              <p className="muted" style={{ fontSize: '0.85rem', marginTop: '0.7rem' }}>
+                {t('maestro.archivoSubido')}
+              </p>
             ) : (
               <>
                 <label className="muted" style={{ fontSize: '0.78rem', display: 'block', marginTop: '0.7rem' }}>

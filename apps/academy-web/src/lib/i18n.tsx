@@ -283,6 +283,8 @@ const es = {
     'Cada uno publica y califica solo en las suyas. Quien administra el club, en todas.',
   'admin.sinMaestros': 'Todavía no hay maestros. Se les pone ese papel en DINAMYT.',
   'maestro.unidades': 'Unidades',
+  'maestro.archivoSubido':
+    'El archivo que subiste se queda como está. Para cambiarlo, elimina esta unidad y publica otra.',
   'alumnos.vacio': 'Todavía no hay alumnos.',
   'alumnos.agregar': 'Agregar alumno a {arte}',
   'alumnos.elegir': 'Elegir alumno',
@@ -461,6 +463,8 @@ const en: Record<ClaveTexto, string> = {
     'Each one publishes and grades only in their own. Whoever manages the club, in all of them.',
   'admin.sinMaestros': 'No Masters yet. That role is set in DINAMYT.',
   'maestro.unidades': 'Units',
+  'maestro.archivoSubido':
+    'The file you uploaded stays as it is. To change it, delete this unit and publish another one.',
   'alumnos.vacio': 'No students yet.',
   'alumnos.agregar': 'Add a student to {arte}',
   'alumnos.elegir': 'Choose a student',

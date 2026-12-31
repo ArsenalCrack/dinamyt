@@ -57,6 +57,13 @@
       "when": 1798566464608,
       "tag": "0007_academy_por_clubes",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798731110745,
+      "tag": "0008_archivos_por_su_ruta",
+      "breakpoints": true
     }
   ]
 }

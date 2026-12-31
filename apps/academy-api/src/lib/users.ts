@@ -27,6 +27,9 @@ export interface EnAcademy {
   token: string;
 }
 
+/** Lo que decide qué ve una persona. */
+export type Quien = Pick<EnAcademy, 'sub' | 'club' | 'rol'>;
+
 /**
  * Espejo local de la persona (RF-ACA-05): crea su fila la primera vez. El
  * nombre, el correo y la foto los mantiene la copia del club
@@ -103,7 +106,7 @@ export const laEnsena = (rol: AcademyRole, suyas: string[] | undefined, arteId: 
 /** Las artes del club que enseña quien pregunta, con sus cinturones. */
 export async function artesDelMaestro(
   db: Db,
-  { sub, club, rol }: EnAcademy,
+  { sub, club, rol }: Quien,
 ): Promise<ArteDelClub[]> {
   if (rol === 'student') return [];
   const suyas = (await asignadasEn(db, club.id)).get(sub);
@@ -113,7 +116,7 @@ export async function artesDelMaestro(
 /** Lo de un arte lo ve y lo toca quien lo enseña en el club abierto. */
 export async function exigirMaestroDe(
   db: Db,
-  quien: EnAcademy,
+  quien: Quien,
   martialArtId: string | undefined,
 ): Promise<ArteDelClub> {
   if (!esUuid(martialArtId)) throw new Rechazo(400, 'martialArtId es obligatorio.');

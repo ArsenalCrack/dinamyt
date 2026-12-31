@@ -1,0 +1,2 @@
+CREATE INDEX "ix_answer_evidence" ON "academy"."answers" USING hash ("evidence_url");--> statement-breakpoint
+CREATE INDEX "ix_figure_attempt_video" ON "academy"."figure_attempts" USING hash ("video_path");

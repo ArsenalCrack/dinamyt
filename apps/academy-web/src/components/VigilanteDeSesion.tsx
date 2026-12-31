@@ -4,8 +4,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   obtenerToken,
-  olvidarToken,
   refrescarSesionAPI,
+  salirDeEsteEquipo,
   vigilarSesion,
   marcarActividad,
 } from '@/lib/api';
@@ -42,7 +42,7 @@ export function VigilanteDeSesion() {
 
   const sacar = useCallback(
     (motivo: string) => {
-      olvidarToken();
+      salirDeEsteEquipo();
       setRestan(0);
       router.replace(`/login?motivo=${encodeURIComponent(motivo)}`);
     },

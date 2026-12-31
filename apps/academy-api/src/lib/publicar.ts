@@ -17,7 +17,7 @@ import {
   type Grado,
 } from './enrollments';
 import { Rechazo } from './rechazo';
-import { exigirMaestroDe, type EnAcademy } from './users';
+import { exigirMaestroDe, type EnAcademy, type Quien } from './users';
 
 /** Lo que un maestro publica para un arte de su club. */
 type Publicable =
@@ -72,9 +72,9 @@ async function buscar<T extends Publicable>(
  * entrena si es de su cinturón o de uno anterior (RF-ACA-14). Si es alumno,
  * devuelve lo que entrena.
  */
-async function exigirAcceso(
+export async function exigirAcceso(
   db: Db,
-  quien: EnAcademy,
+  quien: Quien,
   { martialArtId, gradeId }: { martialArtId: string; gradeId: string | null },
 ): Promise<Entrena | null> {
   if (quien.rol !== 'student') {

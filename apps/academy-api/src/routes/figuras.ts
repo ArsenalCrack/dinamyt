@@ -145,11 +145,14 @@ export async function figurasRoutes(app: FastifyInstance) {
       const { id } = req.params as { id: string };
       const db = req.server.db;
       const quien = req.academy!;
-      await publicadoParaEditar(db, quien, referenceFigures, id);
+      const fig = await publicadoParaEditar(db, quien, referenceFigures, id);
       await db
         .update(referenceFigures)
         .set({ isDeleted: true })
         .where(eq(referenceFigures.id, id));
+      // Si un análisis la está usando, acaba en error: la figura ya no existe.
+      await borrarArchivoSubido(fig.videoPath);
+      if (fig.anglesPath) await borrarArchivoSubido(fig.anglesPath);
       return { ok: true };
     },
   );

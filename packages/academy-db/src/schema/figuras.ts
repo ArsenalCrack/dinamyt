@@ -48,22 +48,26 @@ export const referenceFigures = aca.table(
 /** Intento del estudiante contra una referencia. `resultJson` guarda el
  *  reporte completo del servicio (score por articulación, correcciones con
  *  timestamps mm:ss, rutas de imágenes comparativas). */
-export const figureAttempts = aca.table('figure_attempts', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  referenceFigureId: uuid('reference_figure_id')
-    .notNull()
-    .references(() => referenceFigures.id),
-  studentUserId: uuid('student_user_id').notNull(),
-  videoPath: varchar('video_path', { length: 300 }).notNull(),
-  status: estadoFiguraEnum('status').notNull().default('PROCESANDO'),
-  /** Nota global 0-100. */
-  score: decimal('score', { precision: 5, scale: 2 }),
-  resultJson: jsonb('result_json'),
-  reportImgPath: varchar('report_img_path', { length: 300 }),
-  annotatedVideoPath: varchar('annotated_video_path', { length: 300 }),
-  errorMsg: text('error_msg'),
-  /** Cinturón con el que se intentó (historial inmutable). */
-  gradeNameSnapshot: varchar('grade_name_snapshot', { length: 80 }),
-  createdAt: timestamp('created_at').defaultNow(),
-  completedAt: timestamp('completed_at'),
-});
+export const figureAttempts = aca.table(
+  'figure_attempts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    referenceFigureId: uuid('reference_figure_id')
+      .notNull()
+      .references(() => referenceFigures.id),
+    studentUserId: uuid('student_user_id').notNull(),
+    videoPath: varchar('video_path', { length: 300 }).notNull(),
+    status: estadoFiguraEnum('status').notNull().default('PROCESANDO'),
+    /** Nota global 0-100. */
+    score: decimal('score', { precision: 5, scale: 2 }),
+    resultJson: jsonb('result_json'),
+    reportImgPath: varchar('report_img_path', { length: 300 }),
+    annotatedVideoPath: varchar('annotated_video_path', { length: 300 }),
+    errorMsg: text('error_msg'),
+    /** Cinturón con el que se intentó (historial inmutable). */
+    gradeNameSnapshot: varchar('grade_name_snapshot', { length: 80 }),
+    createdAt: timestamp('created_at').defaultNow(),
+    completedAt: timestamp('completed_at'),
+  },
+  (t) => [index('ix_figure_attempt_video').using('hash', t.videoPath)],
+);
