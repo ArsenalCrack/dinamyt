@@ -755,6 +755,10 @@ const es = {
   "tat.fig.guardarNota": "Guardar nota",
   "tat.fig.reconectadoDesc":
     "Recuperaste la conexión. Reingresa estas notas cuando el Juez Central active a cada competidor (o díctalas a la mesa) y luego borra el registro.",
+  "tat.fig.jcOffDesc":
+    "Sin conexión: anota aquí cada competidor y las notas que te dicten los jueces; se guardan en este dispositivo aunque recargues. Cuando vuelva la conexión, activa a cada competidor para que los jueces las ingresen.",
+  "tat.fig.jcReconectadoDesc":
+    "Recuperaste la conexión. Activa a cada competidor para que los jueces ingresen estas notas y luego borra el registro.",
   "tat.fig.esperandoNombre": "Esperando nombre de categoría...",
   "tat.fig.esperandoNombreDesc": "El Juez Central debe ingresar un nombre válido usando solo letras y espacios.",
   "tat.fig.esperandoComp": "Esperando competidores...",
@@ -1179,9 +1183,10 @@ const es = {
   "llv.sinAsignar": "Sin asignar (pool)",
   "llv.nueva": "+ Nueva",
   "llv.editarForm": "Editar",
-  "llv.nuevaForm": "Nueva",
-  "llv.grupoFiguras": "grupo de figuras",
-  "llv.llaveElim": "llave de eliminación",
+  "llv.nuevoGrupo": "Nuevo grupo de figuras",
+  "llv.editarGrupo": "Editar grupo de figuras",
+  "llv.nuevaLlave": "Nueva llave de eliminación",
+  "llv.editarLlave": "Editar llave de eliminación",
   "llv.tipoAria": "Tipo de llave",
   "llv.combateTab": "⚔️ Combate",
   "llv.figurasTab": "🥋 Figuras",
@@ -2234,6 +2239,10 @@ const en: Record<ClaveTexto, string> = {
   "tat.fig.guardarNota": "Save mark",
   "tat.fig.reconectadoDesc":
     "Connection recovered. Re-enter these marks when the Center Judge activates each competitor (or dictate them to the table) and then delete the record.",
+  "tat.fig.jcOffDesc":
+    "Offline: write down each competitor and the marks the judges dictate to you here; they are saved on this device even if you reload. When the connection returns, activate each competitor so the judges can enter them.",
+  "tat.fig.jcReconectadoDesc":
+    "Connection recovered. Activate each competitor so the judges can enter these marks, and then delete the record.",
   "tat.fig.esperandoNombre": "Waiting for category name...",
   "tat.fig.esperandoNombreDesc": "The Center Judge must enter a valid name using only letters and spaces.",
   "tat.fig.esperandoComp": "Waiting for competitors...",
@@ -2642,9 +2651,10 @@ const en: Record<ClaveTexto, string> = {
   "llv.sinAsignar": "Unassigned (pool)",
   "llv.nueva": "+ New",
   "llv.editarForm": "Edit",
-  "llv.nuevaForm": "New",
-  "llv.grupoFiguras": "forms group",
-  "llv.llaveElim": "elimination bracket",
+  "llv.nuevoGrupo": "New forms group",
+  "llv.editarGrupo": "Edit forms group",
+  "llv.nuevaLlave": "New elimination bracket",
+  "llv.editarLlave": "Edit elimination bracket",
   "llv.tipoAria": "Bracket type",
   "llv.combateTab": "⚔️ Combat",
   "llv.figurasTab": "🥋 Forms",

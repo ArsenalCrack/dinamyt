@@ -135,6 +135,7 @@ interface AlertSystemProps {
   onClearConfirm: () => void;
   isPantalla?: boolean;
   canCloseGanador?: boolean;
+  canCloseDerrota?: boolean;
   /** Solo el Juez Central decide sobre la alerta de superioridad */
   canCloseAlerta12?: boolean;
   onAlerta12Reanudar?: () => void;
@@ -148,6 +149,7 @@ export default function AlertSystem({
   onClearConfirm,
   isPantalla = false,
   canCloseGanador = true,
+  canCloseDerrota = true,
   canCloseAlerta12 = true,
   onAlerta12Reanudar,
   onAlerta12Ganador,
@@ -193,7 +195,7 @@ export default function AlertSystem({
 
       {/* ── DERROTA modal ── */}
       {alerts.derrota && (
-        <DerrotaModal data={alerts.derrota} onClose={onClearDerrota} />
+        <DerrotaModal data={alerts.derrota} onClose={onClearDerrota} canClose={canCloseDerrota} />
       )}
 
       {/* ── CONFIRM modal (reemplaza confirm() nativo) ── */}
@@ -215,7 +217,7 @@ function FlashNotif({ data }: { data?: FlashData }) {
         transform: data
           ? "translate(-50%, -50%) scale(1)"
           : "translate(-50%, -50%) scale(0)",
-        background: "rgba(15, 15, 22, 0.97)",
+        background: "var(--bg-card)",
         border: "1.5px solid var(--gold)",
         borderRadius: "var(--radius-lg)",
         padding: "18px 32px",
@@ -224,7 +226,7 @@ function FlashNotif({ data }: { data?: FlashData }) {
         pointerEvents: "none",
         transition: "transform 0.18s cubic-bezier(.4,0,.2,1), opacity 0.18s",
         opacity: data ? 1 : 0,
-        backdropFilter: "blur(14px)",
+        boxShadow: "var(--shadow-lg)",
         minWidth: 180,
       }}
     >
@@ -645,9 +647,11 @@ function Alerta12Modal({
 function DerrotaModal({
   data,
   onClose,
+  canClose,
 }: {
   data: DerrotaData;
   onClose: () => void;
+  canClose: boolean;
 }) {
   const { t } = useI18n();
   return (
@@ -671,7 +675,7 @@ function DerrotaModal({
           borderRadius: "var(--radius-xl)",
           padding: "clamp(18px, 4vw, 36px) clamp(18px, 5vw, 48px)",
           textAlign: "center",
-          maxWidth: 440,
+          maxWidth: 520,
           width: "100%",
           maxHeight: "90dvh",
           overflowY: "auto",
@@ -711,22 +715,35 @@ function DerrotaModal({
         >
           {data.razon}
         </div>
-        <button
-          onClick={onClose}
-          style={{
-            background: "var(--hong)",
-            border: "none",
-            borderRadius: "var(--radius)",
-            padding: "13px 32px",
-            fontFamily: "var(--font-display)",
-            fontSize: "1.1rem",
-            letterSpacing: "0.08em",
-            color: "#fff",
-            cursor: "pointer",
-          }}
-        >
-          {t("alert.cerrar")}
-        </button>
+        {canClose ? (
+          <button
+            onClick={onClose}
+            style={{
+              background: "var(--hong)",
+              border: "none",
+              borderRadius: "var(--radius)",
+              padding: "13px 32px",
+              fontFamily: "var(--font-display)",
+              fontSize: "1.1rem",
+              letterSpacing: "0.08em",
+              color: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            {t("alert.cerrar")}
+          </button>
+        ) : (
+          <div
+            style={{
+              fontFamily: "var(--font-display)",
+              fontSize: "clamp(0.9rem, 3vw, 1rem)",
+              letterSpacing: "0.12em",
+              color: "var(--text-muted)",
+            }}
+          >
+            {t("alert.esperandoCierre")}
+          </div>
+        )}
       </div>
     </div>
   );
