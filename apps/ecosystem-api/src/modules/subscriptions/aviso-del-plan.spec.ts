@@ -337,8 +337,9 @@ describe('El aviso del plan · lo que dice', () => {
       clase: 'SUSPENDIDA',
     });
     const { subject, html, text } = enviado.mock.calls[0][0];
+    // El mes y no el año: el pie del correo lleva el año en curso.
     for (const parte of [subject, html, text]) {
-      expect(parte).not.toMatch(/vence|2027/i);
+      expect(parte).not.toMatch(/vence|enero/i);
     }
   });
 
