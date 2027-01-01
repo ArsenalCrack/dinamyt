@@ -134,3 +134,12 @@ export const answers = aca.table(
     index('ix_answer_evidence').using('hash', t.evidenceUrl),
   ],
 );
+
+/** Lo que alguien subió para una tarea y todavía no entrega. Al entregarlo es de
+ *  su respuesta y sale de aquí; si no lo entrega, vence y se borra. */
+export const pendingUploads = aca.table('pending_uploads', {
+  /** Su ruta en el almacén: `evidencias/<uuid>.<ext>`. */
+  path: text('path').primaryKey(),
+  userId: uuid('user_id').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+});

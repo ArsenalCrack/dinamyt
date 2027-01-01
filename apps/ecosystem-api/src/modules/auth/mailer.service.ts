@@ -878,7 +878,7 @@ export class MailerService {
        )}
        ${MailerService.lista([
          'Hasta esa fecha tu cuenta sigue entera. Si cambias de opinión, entra y cancélalo.',
-         'Después se borran tus datos personales de DINAMYT, de Membresías y de Campeonatos.',
+         'Después se borran tus datos personales de DINAMYT, de Membresías, de Campeonatos y de Academy.',
          'Se conservan los pagos que recibió tu club y los resultados oficiales de tus competencias.',
        ])}
        ${MailerService.boton(entrar, 'Entrar a DINAMYT')}`;

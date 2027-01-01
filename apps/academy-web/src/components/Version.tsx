@@ -22,19 +22,15 @@ import { versionDeLaApp } from '@dinamyt/shared';
  * En local dice `dev`, a propósito: ahí el código cambia al guardar y una
  * versión fija sería mentira.
  */
-export function Version({ className }: { className?: string }) {
+export function Version() {
   const v = versionDeLaApp({
     fecha: process.env.NEXT_PUBLIC_VERSION_FECHA,
     commit: process.env.NEXT_PUBLIC_VERSION_COMMIT,
   });
 
   return (
-    <span
-      className={`mono ${className ?? ''}`}
-      title={`Versión ${v.completa}`}
-      style={{ fontSize: '0.7rem', color: 'var(--text-muted)', opacity: 0.75 }}
-    >
+    <p className="pie-version" title={`Versión ${v.completa}`}>
       v{v.fecha}
-    </span>
+    </p>
   );
 }

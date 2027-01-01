@@ -166,10 +166,7 @@ describe('academy-api — banco, notas, reportes y entregas', () => {
     const dueAt = new Date(Date.now() - 2 * 60 * 1000).toISOString();
     const evaluacion = await publicar(todo, { ...EVIDENCIA, dueAt });
     const entrega = await entregar(todo, evaluacion, [
-      {
-        questionId: evaluacion.preguntas[0].id,
-        evidenceUrl: 'evidencias/0b0e7a52-5c3e-4f3c-9d1a-2a7f3c1e9b10.mp4',
-      },
+      { questionId: evaluacion.preguntas[0].id, evidenceUrl: 'https://youtu.be/x' },
     ]);
     expect(entrega.estado).toBe(201);
   });

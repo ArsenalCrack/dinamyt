@@ -283,7 +283,8 @@ el orden del teclado y abajo en el celular; lo irreversible lleva borde rojo y
 lo dice con todas las letras.
 
 **Tema e idioma sin sesión**: en el pie, dos selectores a la vista («Oscuro |
-Claro», «Español | English»). Con sesión, en el panel del chip de la cuenta.
+Claro», «Español | English»). Con sesión, en el panel del chip de la cuenta
+(Academy todavía no lo tiene, y ahí siguen en el pie).
 Nada de botones flotantes encima del contenido.
 
 **La espera** (`.cargando`): el escudo latiendo y una línea que dice QUÉ se

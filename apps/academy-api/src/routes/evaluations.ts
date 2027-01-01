@@ -19,7 +19,7 @@ import { notaBloque, notaFinal } from '../lib/scoring';
 import { formatearInstante } from '@dinamyt/shared';
 import { notificar, estudiantesDe, maestrosDe } from '../lib/notify';
 import { registrarActividad } from '../lib/activity';
-import { laEntregoOtro } from '../lib/archivos';
+import { tomarSubidas } from '../lib/pendientes';
 import { enlaceRevision, esEnlace, RUTA_DE_EVIDENCIA } from '../lib/rutas';
 
 const KINDS = ['cuestionario', 'tarea', 'actividad'] as const;
@@ -464,11 +464,6 @@ export async function evaluationsRoutes(app: FastifyInstance) {
       const subidas = filasRespuesta.flatMap(({ evidenceUrl }) =>
         evidenceUrl && !esEnlace(evidenceUrl) ? [evidenceUrl] : [],
       );
-      if (subidas.length && (await laEntregoOtro(db, subidas, quien.sub))) {
-        return reply
-          .code(422)
-          .send({ error: 'Ese archivo ya lo entregó otra persona. Sube el tuyo.' });
-      }
 
       const hayEvidencias = evPosibles > 0;
       const mcScore = notaBloque({ obtenidos: mcObtenidos, posibles: mcPosibles });
@@ -499,6 +494,7 @@ export async function evaluationsRoutes(app: FastifyInstance) {
             409,
             'Esta entrega ya se estaba registrando. Revisa tus intentos antes de reenviar.',
           );
+        await tomarSubidas(tx, quien.sub, subidas);
         if (filasRespuesta.length) {
           await tx
             .insert(answers)

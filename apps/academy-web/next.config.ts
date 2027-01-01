@@ -45,7 +45,7 @@ const nextConfig: NextConfig = {
           imagenes: [API_ACADEMY, API_ECOSISTEMA],
           medios: [API_ACADEMY],
           // Los videos que el maestro enlaza (RF-ACA-12, `lib/api.ts`).
-          marcos: ['https://www.youtube.com', 'https://drive.google.com'],
+          marcos: ['https://www.youtube-nocookie.com', 'https://drive.google.com'],
         }),
       },
     ];

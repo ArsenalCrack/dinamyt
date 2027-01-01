@@ -22,7 +22,7 @@ esta tabla conservan su comprobación del 15 de octubre.)*
 
 | Pieza | Estado |
 |---|---|
-| Portal + identidad | En la VPS con `dee4712` (27 dic): el catálogo de artes y cinturones, un cinturón por arte (migración 0026) y los avisos del plan vencido (`OPERAR.md` §4.5). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct |
+| Portal + identidad | En la VPS con `dee4712` (27 dic): el catálogo de artes y cinturones, un cinturón por arte (migración 0026) y los avisos del plan vencido (`OPERAR.md` §4.5). La política, el borrado de cuentas y el cifrado conservan la comprobación del 15 oct. **Sin desplegar**: la puerta por la que Academy lee los clubes y la política que la nombra |
 | Campeonatos | En la VPS con `a33f00a` (31 dic): el plan entero, el candado de sede, **la publicación en vivo**, la línea de IA en el pie y la elección del reglamento y las artes al crear un campeonato (`OPERAR.md` §4.13-bis) |
 | Membresías | En la VPS con `84c696d` (29 dic): las artes del club, un cinturón por arte (migración 0023), el reloj de avisos, que se salta los clubes en pausa, y la pantalla del plan vencido |
 | Academy | **No está montada**: ni servicios, ni `.env`, ni Caddy, ni DNS *(29 dic)*. En código, entera y separada por clubes: las artes, los cinturones y la gente salen del portal (`OPERAR.md` §4.14) |
@@ -90,7 +90,8 @@ hace, o lo que solo tú puedes decidir.
      los contratos de encargo (DPA) de Contabo, Resend, Cloudflare y Google?
   3. Datos de salud y de menores: las notas médicas y el tipo de sangre son
      sensibles (autorización expresa y opcional), y muchos alumnos son menores
-     (autorización del acudiente, que hoy el registro no exige, ver 0.2).
+     (autorización del acudiente, que hoy el registro no exige, ver 0.2). Academy
+     guarda además videos en los que se ven y se oyen: ¿qué autorización piden?
   4. Si aplica el Registro Nacional de Bases de Datos (a una persona natural,
      en principio no).
   5. Cuánto tiempo se conservan pagos y resultados.
@@ -124,21 +125,11 @@ hace, o lo que solo tú puedes decidir.
 
 ### 0.3 · Antes de encender Academy (tarea 7)
 
-- No tiene pie: ni privacidad, ni soporte, ni la línea de IA.
-- **La política no la nombra.** «Qué pasa cuando pides borrar tu cuenta» dice
-  DINAMYT, Membresías y Campeonatos: añadir Academy, y que lo que un maestro
-  publicó (contenidos, evaluaciones, figuras, anuncios) se queda sin su
-  nombre. El borrado ya está en código (`POST /sync/supresion`, OPERAR §4.15).
-- **Las evidencias subidas y nunca entregadas** no tienen dueño en la base
-  (`evidencias/<uuid>`), así que no se borran con la cuenta. Un barrido que
-  borre las que ninguna respuesta nombra.
-- Los videos se incrustan desde `www.youtube.com` y `drive.google.com`, que
-  ponen sus cookies. Pasar a `youtube-nocookie.com` y nombrar a los dos en la
-  política.
-- **El microservicio de figuras analiza la postura con un modelo** (MediaPipe).
-  Corre en nuestro servidor, pero es IA que mira imágenes de alumnos, muchos
-  menores: hoy la política dice que la aplicación no usa IA, y deja de ser
-  verdad el día que esto se encienda.
+Solo si se abre con figuras (tarea 7, C). Ese servicio reconoce la postura del
+cuerpo con un modelo de IA (MediaPipe), y lo que mira son videos de alumnos, muchos
+menores. La política lo tiene que decir antes: qué mira, que el video no sale de
+nuestro servidor, y que su nota es orientativa y no decide un cinturón ni una
+calificación.
 
 ### 0.4 · Revisar el código que ya existe
 
@@ -488,8 +479,7 @@ despliegue.
 
 ### A · Lo que falta en el código, en este orden
 
-1. **La privacidad** (pequeño): todo el 0.3.
-2. **Fallos pequeños:**
+1. **Fallos pequeños:**
    - en el celular, las tablas del maestro se deslizan de lado y «Ascender» queda
      fuera de la vista;
    - el aviso de una evaluación dice «Cuestionario nueva» (`routes/evaluations.ts`);
@@ -498,8 +488,10 @@ despliegue.
    - editar una evaluación no comprueba los intentos ni el peso
      (`PATCH /evaluations/:id`);
    - al editar una unidad se puede elegir otro tipo, y no se guarda
-     (`PATCH /contents/:id`).
-3. **Los videos y los respaldos** (pequeño). La app promete 300 MB por video y
+     (`PATCH /contents/:id`);
+   - a 320 px de ancho, la etiqueta «Bloqueado» de un cinturón se sale 2 px
+     (`aprender/page.tsx`).
+2. **Los videos y los respaldos** (pequeño). La app promete 300 MB por video y
    Cloudflare corta cada envío a los 100 (planes Free y Pro). Y el respaldo empaqueta
    `/srv/uploads` entero y guarda 14 días: por cada GB de videos, 14 más en copias.
 
@@ -535,8 +527,9 @@ Academy puesta en la pantalla de inicio: se abren con una cookie (`OPERAR.md` §
 
 - Qué organizaciones abren Academy: el «Plan Academy» de la base es de relleno
   (tarea 9).
-- **Con figuras o sin ellas.** Recomendado: abrir sin ellas (la tabla de abajo, y lo
-  que la política dice de la IA, 0.3).
+- **Con figuras o sin ellas.** Recomendado: abrir sin ellas, por lo que dice la tabla
+  de abajo. Sin ellas hay que esconderlas, que hoy salen en el menú, el tablero, el
+  panel del maestro y «Mis notas»; con ellas, falta su frase en la política (0.3).
 - El certificado nombra al club y no a ninguna federación: decidir si así se queda.
 - Que cada club tenga en el portal sus artes («Mi organización» → Artes y
   cinturones) y a sus alumnos con cinturón: Academy no lo pregunta, lo lee.

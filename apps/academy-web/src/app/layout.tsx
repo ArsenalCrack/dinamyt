@@ -5,8 +5,7 @@ import { PorteroAcademy } from '@/components/PorteroAcademy';
 import { PwaRegister } from '@/components/PwaRegister';
 import { VigilanteDeSesion } from '@/components/VigilanteDeSesion';
 import { AplicarApariencia } from '@/components/AplicarApariencia';
-import { Version } from '@/components/Version';
-import { ControlesApariencia } from '@/components/ControlesApariencia';
+import { PieDePagina } from '@/components/PieDePagina';
 import { I18nProvider } from '@/lib/i18n';
 import { SCRIPT_ANTI_PARPADEO } from '@/lib/tema';
 
@@ -68,17 +67,7 @@ export default function RootLayout({
               las pantallas: una sesión abandonada no se cierra sola solo en
               las que alguien se acordó de ponerlo. */}
           <VigilanteDeSesion />
-          {/* Tema e idioma, con el mismo dibujo que en Membresías. */}
-          <ControlesApariencia />
-          {/* La versión que está corriendo. Academy no tenía pie; esta línea lo
-              es, y sirve para lo mismo que en el portal: saber de un vistazo si
-              lo que alguien está viendo trae ya el arreglo. */}
-          <footer
-            className="border-t py-5 text-center"
-            style={{ borderColor: 'var(--border)' }}
-          >
-            <Version />
-          </footer>
+          <PieDePagina />
         </I18nProvider>
       </body>
     </html>

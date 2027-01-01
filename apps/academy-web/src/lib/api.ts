@@ -543,12 +543,15 @@ export const getReportesAPI = async (dias = 30) =>
 
 // ── Utilidades de presentación ───────────────────────────────────────────────
 
-/** URL embebible para el iframe (RF-ACA-12): YouTube y Google Drive. */
+/**
+ * URL embebible para el iframe (RF-ACA-12): YouTube, por su dirección sin
+ * cookies, y Google Drive, que no tiene una así. La política los nombra a los dos.
+ */
 export function urlEmbed(url: string): string | null {
   const yt = url.match(
     /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{6,})/,
   );
-  if (yt) return `https://www.youtube.com/embed/${yt[1]}`;
+  if (yt) return `https://www.youtube-nocookie.com/embed/${yt[1]}`;
   const drive = url.match(/drive\.google\.com\/file\/d\/([\w-]+)/);
   if (drive) return `https://drive.google.com/file/d/${drive[1]}/preview`;
   return null;

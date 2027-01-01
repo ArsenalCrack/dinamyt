@@ -1,7 +1,11 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { JwtPayload } from '@dinamyt/shared';
+import { pendingUploads } from '@dinamyt/academy-db';
+import { config } from './config';
+import { barrerSubidas } from './lib/pendientes';
 import { enDisco, enMarcha, formulario, persona, VIDEO, type Persona } from './pruebas/academia';
 
 // Un archivo se le abre a quien ve aquello de lo que es, y a nadie más: ni la
@@ -34,6 +38,8 @@ async function subir(quien: Persona, url: string, campos = {}, archivo = VIDEO) 
 const para = (gradeId = todo.blanco.id) => ({ martialArtId: todo.hapkido.id, gradeId });
 const publicarVideo = (gradeId?: string) =>
   subir(todo.gente.maestro, '/contents/upload', { ...para(gradeId), title: 'Video' });
+const subirTarea = async (quien: Persona): Promise<string> =>
+  (await subir(quien, '/uploads/evidencia')).url;
 const publicarFigura = () =>
   subir(todo.gente.maestro, '/figuras/references', { ...para(), name: 'Figura' });
 
@@ -72,7 +78,7 @@ beforeAll(async () => {
   condor.gente.set(companero, { role: 'student', gestiona: false });
   app.clubes.olvidar(condor.id);
 
-  const { url: tarea } = await subir(gente.alumno, '/uploads/evidencia');
+  const tarea = await subirTarea(gente.alumno);
   expect((await entregar(gente.alumno, tarea)).estado).toBe(201);
   const figura = await publicarFigura();
   const intento = await subir(gente.alumno, `/figuras/references/${figura.id}/attempts`);
@@ -232,9 +238,9 @@ describe('los archivos de Academy', () => {
     vencidos.clear();
   });
 
-  it('lo que ninguna fila nombra no se abre ni a quien lo subió', async () => {
+  it('lo que no se entregó ni se publicó no se abre ni a quien lo subió', async () => {
     const { gente } = todo;
-    const { url: sinEntregar } = await subir(gente.alumno, '/uploads/evidencia');
+    const sinEntregar = await subirTarea(gente.alumno);
     expect(enDisco(sinEntregar)).toBe(true);
     const angulos = `${archivos.figura}.npz`;
     expect(enDisco(angulos)).toBe(true);
@@ -254,10 +260,40 @@ describe('los archivos de Academy', () => {
       const cambio = await como(gente.maestro).patch(`/contents/${propia.id}`, { url });
       expect(cambio.estado).toBe(422);
     }
-    for (const url of [archivos.tarea, archivos.tarea.replace('.mp4', '.MP4')])
+    const sinEntregar = await subirTarea(gente.alumno);
+    for (const url of [archivos.tarea, archivos.tarea.replace('.mp4', '.MP4'), sinEntregar])
       expect((await entregar(companero, url)).estado).toBe(422);
-    // La suya sí la puede volver a entregar.
-    expect((await entregar(gente.alumno, archivos.tarea)).estado).toBe(201);
+    // Quien las subió, sí: la que tenía sin entregar, y otra vez la de antes.
+    for (const url of [sinEntregar, archivos.tarea])
+      expect((await entregar(gente.alumno, url)).estado).toBe(201);
+  });
+
+  it('lo que se sube y no se entrega se borra al mes, y nada más', async () => {
+    const { db, gente } = todo;
+    const olvidada = await subirTarea(gente.alumno);
+    const reciente = await subirTarea(gente.alumno);
+    const entregada = await subirTarea(gente.alumno);
+    const subidaHace = (dias: number, ...rutas: string[]) =>
+      db
+        .update(pendingUploads)
+        .set({ createdAt: sql`now() - make_interval(days => ${dias})` })
+        .where(inArray(pendingUploads.path, rutas));
+    await subidaHace(31, olvidada, entregada);
+    await subidaHace(29, reciente);
+    expect((await entregar(gente.alumno, entregada)).estado).toBe(201);
+
+    expect(await barrerSubidas(db, config.uploadsDir)).toBe(1);
+    expect(enDisco(olvidada)).toBe(false);
+    for (const queda of [reciente, entregada, ...Object.values(archivos)])
+      expect(enDisco(queda), queda).toBe(true);
+
+    // Su borrador todavía la nombra: se le dice, y la otra entra.
+    const vencida = await entregar(gente.alumno, olvidada);
+    expect([vencida.estado, vencida.datos.error]).toEqual([
+      422,
+      'Ese archivo ya no está. Súbelo otra vez.',
+    ]);
+    expect((await entregar(gente.alumno, reciente)).estado).toBe(201);
   });
 
   it('el archivo se va con la unidad o la figura, y no al cambiarle el título', async () => {

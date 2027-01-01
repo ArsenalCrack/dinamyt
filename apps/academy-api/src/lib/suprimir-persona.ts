@@ -14,6 +14,7 @@ import {
   figureAttempts,
   gradeAdvancements,
   notifications,
+  pendingUploads,
   questionBank,
   teacherMartialArts,
   type Db,
@@ -38,9 +39,10 @@ export const NOMBRE_BORRADA = 'PERSONA ELIMINADA';
  *
  * ── Qué se borra ──
  *
- * Como alumno: intentos y respuestas, vistas, matrículas con su historial de
- * grados, figuras enviadas y el aviso que cada entrega le dejó al maestro
- * (lleva su nombre). Como maestro: sus asignaciones y su banco de preguntas.
+ * Como alumno: intentos y respuestas, lo que subió y no entregó, vistas,
+ * matrículas con su historial de grados, figuras enviadas y el aviso que cada
+ * entrega le dejó al maestro (lleva su nombre). Como maestro: sus asignaciones y
+ * su banco de preguntas.
  * De todos: avisos, actividad, lo que era en cada club y su fila de
  * `academy_users`.
  *
@@ -116,6 +118,11 @@ export async function suprimirPersona(
         .delete(notifications)
         .where(inArray(notifications.link, idsIntentos.map(enlaceRevision)));
     }
+    const sinEntregar = await tx
+      .delete(pendingUploads)
+      .where(eq(pendingUploads.userId, ecoSub))
+      .returning({ ruta: pendingUploads.path });
+    archivos.push(...sinEntregar.map((s) => s.ruta));
     await tx.delete(contentViews).where(eq(contentViews.studentUserId, ecoSub));
 
     const matriculas = await tx

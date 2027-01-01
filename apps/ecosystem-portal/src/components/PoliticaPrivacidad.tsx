@@ -98,6 +98,10 @@ export function PoliticaPrivacidad() {
               {t('priv.deportivosTexto')}
             </li>
             <li>
+              <strong className="text-ink">{t('priv.aprendizaje')}</strong>{' '}
+              {t('priv.aprendizajeTexto')}
+            </li>
+            <li>
               <strong className="text-ink">{t('priv.sensibles')}</strong>{' '}
               {t('priv.sensiblesA')} <strong>{t('priv.cifrados')}</strong>{' '}
               {t('priv.sensiblesB')}
@@ -118,6 +122,7 @@ export function PoliticaPrivacidad() {
             <li>{t('priv.uso1')}</li>
             <li>{t('priv.uso2')}</li>
             <li>{t('priv.uso3')}</li>
+            <li>{t('priv.usoAcademy')}</li>
             <li>{t('priv.uso4')}</li>
             <li>{t('priv.uso5')}</li>
           </ul>
@@ -125,6 +130,7 @@ export function PoliticaPrivacidad() {
 
         <Seccion titulo={t('priv.conQuien')}>
           <p>{t('priv.conQuienTexto')}</p>
+          <p className="mt-2">{t('priv.conQuienAcademy')}</p>
         </Seccion>
 
         <Seccion titulo={t('priv.proveedores')}>
@@ -139,15 +145,16 @@ export function PoliticaPrivacidad() {
           <p className="mt-2">{t('priv.proveedoresCierre')}</p>
         </Seccion>
 
-        {/* Los pies del portal, de Membresías y de Campeonatos enlazan a
-            `/privacidad#ia`: este `id` no se renombra sin tocar los otros dos
-            repositorios. */}
+        {/* Los pies del portal, de Membresías, de Campeonatos y de Academy
+            enlazan a `/privacidad#ia`: este `id` no se renombra sin tocar los
+            otros dos repositorios. */}
         <Seccion titulo={t('priv.ia')} id="ia">
           <p>{t('priv.iaTexto')}</p>
         </Seccion>
 
         <Seccion titulo={t('priv.cookies')}>
           <p>{t('priv.cookiesTexto')}</p>
+          <p className="mt-2">{t('priv.cookiesVideos')}</p>
         </Seccion>
 
         <Seccion titulo={t('priv.derechos')}>
@@ -171,6 +178,7 @@ export function PoliticaPrivacidad() {
 
         <Seccion titulo={t('priv.supresion')}>
           <p>{t('priv.supresionTexto')}</p>
+          <p className="mt-2">{t('priv.supresionAcademy')}</p>
         </Seccion>
 
         <Seccion titulo={t('priv.seguridad')}>

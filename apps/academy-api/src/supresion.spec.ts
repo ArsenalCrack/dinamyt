@@ -20,6 +20,7 @@ import {
   figureAttempts,
   gradeAdvancements,
   notifications,
+  pendingUploads,
   questionBank,
   questions,
   referenceFigures,
@@ -83,6 +84,10 @@ describe('POST /sync/supresion', () => {
     await db.insert(answers).values([
       { attemptId: intentoAlumno.id, questionId: pregunta.id, evidenceUrl: 'evidencias/a.mp4' },
       { attemptId: intentoOtro.id, questionId: pregunta.id, evidenceUrl: 'evidencias/b.mp4' },
+    ]);
+    await db.insert(pendingUploads).values([
+      { path: 'evidencias/sin-entregar-a.mp4', userId: ALUMNO },
+      { path: 'evidencias/sin-entregar-b.mp4', userId: OTRO },
     ]);
     await db.insert(notifications).values([
       { clubId, userId: MAESTRO, type: 'por_revisar', title: '📥 Alumno Uno entregó «Tarea»', link: `/maestro/revisar/${intentoAlumno.id}` },
@@ -168,6 +173,7 @@ describe('POST /sync/supresion', () => {
 
     expect(await cuantas(academyUsers, eq(academyUsers.ecosystemUserId, ALUMNO))).toBe(0);
     expect(await cuantas(attempts, eq(attempts.studentUserId, ALUMNO))).toBe(0);
+    expect(await cuantas(pendingUploads, eq(pendingUploads.userId, ALUMNO))).toBe(0);
     expect(await cuantas(contentViews, eq(contentViews.studentUserId, ALUMNO))).toBe(0);
     expect(await cuantas(enrollments, eq(enrollments.studentUserId, ALUMNO))).toBe(0);
     expect(await cuantas(figureAttempts, eq(figureAttempts.studentUserId, ALUMNO))).toBe(0);
@@ -182,6 +188,7 @@ describe('POST /sync/supresion', () => {
     expect(await cuantas(clubMembers, eq(clubMembers.userId, OTRO))).toBe(1);
     expect(await cuantas(attempts, eq(attempts.studentUserId, OTRO))).toBe(1);
     expect(await cuantas(answers, eq(answers.attemptId, ids.intentoOtro.id))).toBe(1);
+    expect(await cuantas(pendingUploads, eq(pendingUploads.userId, OTRO))).toBe(1);
     expect(await cuantas(contentViews, eq(contentViews.studentUserId, OTRO))).toBe(1);
     expect(await cuantas(gradeAdvancements, eq(gradeAdvancements.enrollmentId, ids.matOtro.id))).toBe(1);
     expect(await cuantas(figureAttempts, eq(figureAttempts.studentUserId, OTRO))).toBe(1);
@@ -223,14 +230,17 @@ describe('POST /sync/supresion', () => {
     expect(await cuantas(academyUsers, eq(academyUsers.ecosystemUserId, ALUMNO))).toBe(0);
   });
 
-  it('un archivo que otra respuesta también nombra no se borra', async () => {
+  it('se lleva sus archivos, también el que no entregó, y no el que otra respuesta nombra', async () => {
     await db
       .update(answers)
       .set({ evidenceUrl: 'evidencias/a.mp4' })
       .where(eq(answers.attemptId, ids.intentoOtro.id));
     const { archivos } = await suprimirPersona(db, app.clubes, ALUMNO);
-    expect(archivos).not.toContain('evidencias/a.mp4');
-    expect(archivos).toContain('certificados/a.pdf');
+    expect(archivos.sort()).toEqual([
+      'certificados/a.pdf',
+      'evidencias/sin-entregar-a.mp4',
+      'figuras/intentos/a.webm',
+    ]);
   });
 
   it('del maestro se queda lo que publicó, sin su nombre', async () => {

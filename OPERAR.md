@@ -2011,6 +2011,10 @@ que es: lo publicado, quien ya llegó a ese cinturón o enseña esa arte; lo de 
 - **El que ninguna fila nombra no se abre**, ni a quien lo subió. Y un archivo entra
   solo por su subida: una ruta del almacén escrita a mano en una unidad o en una
   entrega se rechaza, porque abriría lo de otro.
+- **Lo que se sube para una tarea espera en `pending_uploads`**, a nombre de quien lo
+  subió, y solo esa persona lo puede entregar. Si no lo entrega, se borra pasados
+  30 días (`lib/pendientes.ts`: al arrancar la API y cada 24 h), o con su cuenta si se
+  va antes. El plazo lo dice la política: cambian juntos.
 - **Eliminar una unidad o una figura borra su archivo**, y cambiar el certificado de un
   ascenso, el de antes.
 - **`Cache-Control: private` va en todas las respuestas**, también en los «no»:
@@ -2018,6 +2022,11 @@ que es: lo publicado, quien ya llegó a ese cinturón o enseña esa arte; lo de 
   mismo, el service worker de la web no toca `/api/`.
 - **Un PDF va sin `Content-Security-Policy`**: con `sandbox`, Safari lo deja en blanco
   (se arregló en la 18.4).
+
+Los videos que un maestro enlaza se quedan en su sitio: YouTube, por
+`youtube-nocookie.com`, y Google Drive, que no tiene una dirección así. La política los
+nombra a los dos. Añadir otro pide su frase ahí y su dirección en `marcos`
+(`next.config.ts` de la web).
 
 ### El botón del portal
 

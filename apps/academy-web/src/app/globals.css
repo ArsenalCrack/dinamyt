@@ -75,13 +75,18 @@
 
 /* ── Academy no se abre (components/AcademyCerrada.tsx) ───────────────────
    La misma casa que la pausa de Membresías (`.portero` en su globals.css):
-   barra, titular con su marcador al lado, franja y pie. */
+   barra, titular con su marcador al lado, franja y pie. El pie necesita su
+   ancho: con márgenes `auto`, dentro de un flex se encoge a su contenido. */
 body:has(> .portero) {
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
 }
-body:has(> .portero) > footer { border-top: 0; }
+body:has(> .portero) > .pie {
+  width: 100%;
+  margin-top: 0;
+  border-top: 0;
+}
 .portero {
   flex: 1 0 auto;
   display: grid;

@@ -1,4 +1,4 @@
-import { and, eq, inArray, ne, type SQL } from 'drizzle-orm';
+import { and, eq, type SQL } from 'drizzle-orm';
 import {
   answers,
   attempts,
@@ -94,18 +94,4 @@ export async function exigirVerlo(db: Db, quien: Quien, de: DeQuien): Promise<vo
     if (quien.rol === 'student') throw new Rechazo(403, 'Ese archivo es de otra persona.');
     await exigirMaestroDe(db, quien, de.martialArtId);
   }
-}
-
-/**
- * ¿Alguna de estas evidencias la entregó ya otra persona? Quien enseña conoce sus
- * rutas, y nombrarla en una entrega propia se la abriría.
- */
-export async function laEntregoOtro(db: Db, rutas: string[], sub: string): Promise<boolean> {
-  const ajenas = await db
-    .select({ id: answers.id })
-    .from(answers)
-    .innerJoin(attempts, eq(attempts.id, answers.attemptId))
-    .where(and(inArray(answers.evidenceUrl, rutas), ne(attempts.studentUserId, sub)))
-    .limit(1);
-  return ajenas.length > 0;
 }
