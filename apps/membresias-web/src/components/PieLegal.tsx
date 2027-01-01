@@ -23,10 +23,11 @@ import { Version } from './Version';
  *
  * ── Sobre el año ──
  *
- * Va desde el año de creación hasta el actual —«2026» a secas el primer año,
- * «2026–2028» después—, que es la forma habitual de declarar una obra que se
- * sigue modificando. El año actual se calcula al vuelo: un aviso que dice 2026
- * en 2030 se lee como un proyecto abandonado.
+ * Va desde el año de creación hasta el de la versión —«2026» a secas el primer
+ * año, «2026–2028» después—, que es la forma habitual de declarar una obra que
+ * se sigue modificando. No sale del reloj: una página compilada en diciembre y
+ * abierta en enero no coincidiría con lo que calcula el navegador, y React la
+ * reharía entera y se perdería el tema claro.
  *
  * Se oculta en el KIOSCO y solo ahí: esa pantalla se deja abierta en la puerta
  * del salón y no lleva nada que no sea el escáner.
@@ -34,6 +35,8 @@ import { Version } from './Version';
 
 /** Primer año publicado de la obra. No se toca: es el que fija la antigüedad. */
 const AÑO_INICIAL = 2026;
+const AÑO = Number(process.env.NEXT_PUBLIC_VERSION_FECHA?.slice(0, 4));
+const AÑOS = AÑO > AÑO_INICIAL ? `${AÑO_INICIAL}–${AÑO}` : AÑO_INICIAL;
 
 /** Titular de los derechos. */
 export const AUTOR = 'Amir Sarmiento';
@@ -51,9 +54,6 @@ const PORTAL_URL = process.env.NEXT_PUBLIC_ECOSYSTEM_PORTAL_URL || '';
 
 export function PieLegal() {
   const { t } = useI18n();
-
-  const ahora = new Date().getFullYear();
-  const años = ahora > AÑO_INICIAL ? `${AÑO_INICIAL}–${ahora}` : String(AÑO_INICIAL);
 
   return (
     <footer className="pie">
@@ -92,7 +92,7 @@ export function PieLegal() {
 
       <div className="pie-legal">
         <p>
-          © {años} <strong>{AUTOR}</strong> · {t('legal.derechos')}
+          © {AÑOS} <strong>{AUTOR}</strong> · {t('legal.derechos')}
         </p>
         <p className="pie-legal-nota">{t('legal.nota')}</p>
         {/* Lleva a la sección de la política que dice qué hace la IA aquí y
