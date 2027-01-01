@@ -20,10 +20,14 @@ const CAMPEONATOS_URL =
  * orden —arriba quién es y dónde pedir ayuda, abajo de quién es esto— y solo
  * cambia el nombre de la aplicación y sus enlaces.
  *
- * El año va desde el de creación hasta el actual y se calcula al vuelo: un
- * aviso que dice 2026 en 2030 se lee como un proyecto abandonado.
+ * El año va desde el de creación hasta el de la versión, no hasta el del reloj.
+ * Con el reloj, una página compilada en diciembre y abierta en enero no coincide
+ * con lo que calcula el navegador, y React la rehace entera: se pierde el tema
+ * claro.
  */
 const AÑO_INICIAL = 2026;
+const AÑO = Number(process.env.NEXT_PUBLIC_VERSION_FECHA?.slice(0, 4));
+const AÑOS = AÑO > AÑO_INICIAL ? `${AÑO_INICIAL}–${AÑO}` : AÑO_INICIAL;
 const AUTOR = 'Amir Sarmiento';
 
 /**
@@ -62,8 +66,6 @@ const ENLACE = 'pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coars
 
 export function PieDePagina() {
   const { t } = useI18n();
-  const ahora = new Date().getFullYear();
-  const años = ahora > AÑO_INICIAL ? `${AÑO_INICIAL}–${ahora}` : String(AÑO_INICIAL);
 
   return (
     <footer className="border-t py-8 border-line">
@@ -117,7 +119,7 @@ export function PieDePagina() {
         className="mx-auto mt-6 max-w-6xl border-t px-4 pt-4 text-center sm:px-6 border-line text-muted"
       >
         <p className="text-xs">
-          © {años} <strong className="text-ink">{AUTOR}</strong> ·{' '}
+          © {AÑOS} <strong className="text-ink">{AUTOR}</strong> ·{' '}
           {t('pie.derechos')}
         </p>
         <p className="mt-0.5 text-xs opacity-75">
